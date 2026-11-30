@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { draftSchema, sourceSchema } from "../src/contracts.ts";
 import type { Draft, Review, Source } from "../src/contracts.ts";
 import { resolvePackage } from "../src/package-location.ts";
+import { dueFlashcards, rateFlashcard, readProgress, standaloneQuestions } from "../src/frontend/study.ts";
 import { extractBlueprint, hash } from "../src/pipeline/blueprint.ts";
 import type { SourceProvider } from "../src/pipeline/learn.ts";
 import { fetchSupplementary } from "../src/pipeline/supplementary.ts";
@@ -108,6 +109,46 @@ test("publishes only with matching independent approvals and marks uncovered obj
     /unknown citation[\s\S]+Duplicate question prompt[\s\S]+Invalid answer options/);
 });
 
+test("publishes flashcards only with a technical citation and their own independent approval", () => {
+  const card = { id: "preserve-run-output", prompt: "What do you keep?", answer: "The run output.", sourceIds: [tech.id] };
+  const withCard = (sourceId: string): Draft => ({
+    ...draft, modules: [{ ...draft.modules[0], flashcards: [{ ...card, sourceIds: [sourceId] }] }],
+  });
+  const valid = withCard(tech.id);
+  const matchingReview = { ...review, inputDigest: inputDigest(state, valid) };
+  assert.throws(() => assembleCourse(state, valid, matchingReview), /flashcard:preserve-run-output lacks an independent approval/);
+  const decisions: Review["decisions"] = [...review.decisions,
+    { kind: "flashcard", id: card.id, verdict: "approved", rationale: "One clear recall prompt." }];
+  const course = assembleCourse(state, valid, { ...matchingReview, decisions });
+  assert.deepEqual(course.modules[0].flashcards, [card]);
+  assert.deepEqual(standaloneQuestions(course), course.questions);
+  const invalid = withCard(guide.id);
+  assert.throws(() => assembleCourse(state, invalid, { ...review, inputDigest: inputDigest(state, invalid), decisions }),
+    /flashcard:preserve-run-output requires a technical citation/);
+});
+
+test("schedules recalled cards farther out, resets missed cards, and reads older progress", () => {
+  const now = 1_800_000_000_000;
+  const day = 86_400_000;
+  const first = rateFlashcard(undefined, true, now);
+  assert.deepEqual(first, { level: 1, dueAt: now + day });
+  const second = rateFlashcard(first, true, first.dueAt);
+  assert.deepEqual(second, { level: 2, dueAt: first.dueAt + 3 * day });
+  const missed = rateFlashcard(second, false, second.dueAt);
+  assert.deepEqual(missed, { level: 0, dueAt: second.dueAt + 600_000 });
+  assert.deepEqual(rateFlashcard(missed, true, missed.dueAt), { level: 1, dueAt: missed.dueAt + day });
+  const card = { id: "test-card", prompt: "Cue", answer: "Answer", sourceIds: [tech.id] };
+  const deck = [{ card }];
+  const saved = { [card.id]: missed };
+  assert.deepEqual(dueFlashcards(deck, undefined, now), deck);
+  assert.deepEqual(dueFlashcards(deck, saved, missed.dueAt - 1), []);
+  assert.deepEqual(dueFlashcards(deck, saved, missed.dueAt), deck);
+  const course = assembleCourse(state, draft, review);
+  const old = { schemaVersion: 1, examId: course.examId, completed: [], practice: {}, active: null, results: [] };
+  assert.deepEqual(readProgress(JSON.stringify(old), course), old);
+  assert.deepEqual(readProgress(JSON.stringify({ ...old, flashcards: saved }), course).flashcards, saved);
+});
+
 test("binds section links and remote figures to a cited source", () => {
   const module = draft.modules[0];
   const [section, ...rest] = module.sections;
@@ -126,6 +167,21 @@ test("binds section links and remote figures to a cited source", () => {
   assert.equal(draftSchema.safeParse(withReferences(tech.id, "media/../test-flow.png")).success, false);
 });
 
+test("publishes structured lesson blocks and rejects a table with uneven rows", () => {
+  const [module] = draft.modules;
+  const [section, ...rest] = module.sections;
+  const withTable = (row: string[]): Draft => ({
+    ...draft, modules: [{ ...module, sections: [{
+      ...section, blocks: [{ type: "table", caption: "Compare runs", columns: ["Stage", "Action"], rows: [row] }],
+    }, ...rest] }],
+  });
+  const candidate = withTable(["Preview", "Inspect *changes*"]);
+  const approved = { ...review, inputDigest: inputDigest(state, candidate) };
+  assert.deepEqual(assembleCourse(state, candidate, approved).modules[0].sections[0].blocks,
+    candidate.modules[0].sections[0].blocks);
+  assert.throws(() => draftSchema.parse(withTable(["Preview"])), /Every table row must match the column count/);
+});
+
 test("publishes guided exercises only with links to their cited sources", () => {
   const module = draft.modules[0];
   const withExercise = (sourceId: string): Draft => ({
@@ -141,6 +197,26 @@ test("publishes guided exercises only with links to their cited sources", () => 
   const valid = withExercise(tech.id);
   assert.deepEqual(assemble(valid).modules[0].exercise, valid.modules[0].exercise);
   assert.throws(() => assemble(withExercise(guide.id)), /section link outside its citations/);
+});
+
+test("keeps approved case questions together and rejects invalid case references", () => {
+  const [module] = draft.modules;
+  const withCase = (questionIds: string[], sourceIds = [tech.id]): Draft => ({
+    ...draft, modules: [{ ...module, caseStudy: {
+      title: "Investigate matching runs", scenario: "Compare the shared fixture.",
+      examples: [{ label: "Run record", format: "json", content: { status: "skipped" } }],
+      questionIds, sourceIds,
+    } }],
+  });
+  const assemble = (candidate: Draft) =>
+    assembleCourse(state, candidate, { ...review, inputDigest: inputDigest(state, candidate) });
+  const ids = draft.questions.map(({ id }) => id);
+  const course = assemble(withCase(ids));
+  assert.deepEqual(course.modules[0].caseStudy?.questionIds, ids);
+  assert.deepEqual(standaloneQuestions(course), []);
+  assert.throws(() => assemble(withCase([ids[0], "unknown"])), /case study requires a question from its own objective/);
+  assert.throws(() => assemble(withCase([ids[0], ids[0]])), /Case study question is used more than once/);
+  assert.throws(() => assemble(withCase(ids, [guide.id])), /requires a technical citation/);
 });
 
 test("resumes a source failure, rejects tampered evidence, and preserves a published release", async () => {

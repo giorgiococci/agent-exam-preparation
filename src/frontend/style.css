@@ -121,9 +121,18 @@ summary { padding: .1rem 0; }
 .lesson-pager a { flex: 1 1 17rem; font-weight: 650; text-decoration: none; }
 .lesson-pager a:hover { background: var(--tone); }
 .lesson-pager span { display: block; color: var(--muted); font-size: .88rem; font-weight: 400; }
-main > h1:has(+ .lesson-position) { max-width: 32ch; }
+main > h1:has(+ .lesson-position) { max-width: none; text-wrap: wrap; }
 .lesson { margin-top: 1rem; }
+.lesson p { max-width: none; }
 .lesson details { padding: .7rem 0; border-top: 1px solid var(--line); }
+.lesson-list { padding-inline-start: 1.4rem; }
+.lesson-list li + li { margin-block-start: .4rem; }
+.lesson-table { max-width: 100%; overflow-x: auto; margin-block: .85rem; }
+.lesson-table table { width: 100%; min-width: 26rem; border-collapse: collapse; }
+.lesson-table caption { color: var(--muted); font-weight: 650; text-align: start; padding-block-end: .4rem; }
+.lesson-table :is(th, td) { border: 1px solid var(--line); padding: .45rem .6rem; text-align: start; vertical-align: top; }
+.lesson-table th { background: var(--background); }
+.lesson :not(pre) > code { overflow-wrap: anywhere; }
 .guided-exercise {
   margin: 1.25rem 0; padding: 1rem; border: 1px solid var(--line);
   border-inline-start: .25rem solid var(--accent); border-radius: .55rem;
@@ -138,6 +147,7 @@ main > h1:has(+ .lesson-position) { max-width: 32ch; }
   border: 1px solid var(--line); border-radius: .5rem; background: var(--surface);
 }
 .example code { font: .9rem/1.5 ui-monospace, Consolas, monospace; }
+.case-study .example pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lesson summary { font-weight: 700; }
 .citations { padding-left: 1.2rem; font-size: .88rem; margin: .55rem 0; }
 .source-figure { margin: 1rem 0; padding: .85rem; border: 1px solid var(--line); border-radius: .6rem; }

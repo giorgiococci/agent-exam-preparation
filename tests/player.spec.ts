@@ -1,8 +1,137 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import type { Course } from "../src/contracts.ts";
 
 const rollout = "Roll out an online model without losing your rollback path";
 const troubleshooting = "Test and troubleshoot a managed online endpoint";
 const inference = "Choose and deploy online or batch inference";
+
+async function useCourseVariant(page: Page, update: (data: Course) => void) {
+  await page.route(/\/@id\/__x00__virtual:exam-course(?:\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const [body] = (await response.text()).split("\n", 1);
+    const start = "export default ";
+    expect(body.startsWith(start)).toBe(true);
+    const data: Course = JSON.parse(body.slice(start.length));
+    update(data);
+    await route.fulfill({ response, body: start + JSON.stringify(data) });
+  });
+}
+
+test("renders searchable lesson emphasis, lists and tables without mobile page overflow", async ({ page }) => {
+  await useCourseVariant(page, (data) => {
+    const lesson = data.modules.find(({ id }) => id === "safe-online-rollout");
+    if (!lesson) throw new Error("The browser test package is missing the rollout lesson.");
+    lesson.sections[0].blocks = [
+      { type: "paragraph", text: "**Important:** this is an *illustration* of `whatIf`." },
+      { type: "list", items: ["Inspect the plan", "Check the target"] },
+      { type: "table", caption: "Deployment evidence", columns: ["Stage", "Observation"],
+        rows: [["Preview", "No resources have changed"], ["Verified apply", "Silver heron checkpoint"]] },
+    ];
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#study");
+  await page.getByRole("searchbox").fill("silver heron checkpoint");
+  await page.getByRole("main").getByRole("link", { name: rollout, exact: true }).click();
+  const lesson = page.getByRole("article");
+  await expect(lesson.locator("strong").filter({ hasText: /^Important:$/ })).toBeVisible();
+  await expect(lesson.locator("em").filter({ hasText: /^illustration$/ })).toBeVisible();
+  await expect(lesson.locator("code").filter({ hasText: /^whatIf$/ })).toBeVisible();
+  await expect(lesson.getByRole("listitem").filter({ hasText: "Inspect the plan" })).toBeVisible();
+  const table = lesson.getByRole("table", { name: "Deployment evidence" });
+  await expect(table.getByRole("cell", { name: "Silver heron checkpoint" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const paragraph = lesson.locator("details p", { hasText: "this is an illustration of" });
+  const width = (locator: typeof paragraph) => locator.evaluate((element) => element.getBoundingClientRect().width);
+  expect(await width(paragraph)).toBeCloseTo(await width(table), 0);
+});
+
+test("shows shared case material and reveals all feedback only after submission", async ({ page }) => {
+  let standaloneCount = 0;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useCourseVariant(page, (data) => {
+    const lesson = data.modules.find(({ id }) => id === "safe-online-rollout");
+    if (!lesson) throw new Error("Missing rollout lesson.");
+    const questions = data.questions.filter(({ objectiveId }) => objectiveId === lesson.objectiveId).slice(0, 3);
+    for (const [index, question] of questions.entries()) {
+      question.correctOptionId = question.options[index === 1 ? 1 : 0].id;
+    }
+    lesson.caseStudy = {
+      title: "Compare deployments", scenario: "Read the shared run record.",
+      examples: [{ label: "Shared run record", format: "json", content: {
+        case: "spring heron",
+        note: "A long diagnostic note must stay readable without having to scroll horizontally across the case.",
+      } }],
+      sourceIds: lesson.sections[0].sourceIds,
+      questionIds: questions.map(({ id }) => id),
+    };
+    const caseIds = new Set(data.modules.flatMap(({ caseStudy }) => caseStudy?.questionIds ?? []));
+    standaloneCount = data.questions.length - caseIds.size;
+  });
+  await page.goto("/#study");
+  await page.context().setOffline(true);
+  await page.getByRole("searchbox").fill("spring heron");
+  await page.getByRole("main").getByRole("link", { name: rollout, exact: true }).click();
+  const study = page.getByRole("region", { name: "Case study" });
+  await expect(study.getByText("Shared run record", { exact: true })).toBeVisible();
+  expect(await study.locator("pre").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  const submit = study.getByRole("button", { name: "Submit case study" });
+  const groups = study.getByRole("group");
+  await expect(groups).toHaveCount(3);
+  await groups.nth(0).getByRole("radio").first().check();
+  await groups.nth(1).getByRole("radio").first().check();
+  await expect(submit).toBeDisabled();
+  await groups.nth(2).getByRole("radio").first().check();
+  await expect(study.getByRole("region", { name: /Question \d+ feedback/ })).toHaveCount(0);
+  await submit.click();
+  await expect(study.getByRole("region", { name: /Question \d+ feedback/ })).toHaveCount(3);
+  await expect(study.getByRole("heading", { name: "2 / 3 correct" })).toBeVisible();
+  await expect(study.getByRole("region", { name: "Question 2 feedback" }).getByRole("heading", { name: "Incorrect" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await study.getByRole("button", { name: "Try case again" }).click();
+  await expect(submit).toBeDisabled();
+  await expect(study.getByRole("region", { name: /Question \d+ feedback/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Mock exam", exact: true }).click();
+  await expect(page.getByRole("spinbutton", { name: "Question count" })).toHaveAttribute("max", String(standaloneCount));
+});
+
+test("reveals cited flashcard answers and resumes spaced review offline", async ({ page }) => {
+  await useCourseVariant(page, (data) => {
+    for (const lesson of data.modules) delete lesson.flashcards;
+    const lesson = data.modules.find(({ id }) => id === "safe-online-rollout");
+    if (!lesson) throw new Error("Missing rollout lesson.");
+    lesson.flashcards = ["alpha", "beta"].map((id) => ({
+      id: `card-${id}`, prompt: `Recall ${id}`, answer: `Answer for ${id}`,
+      sourceIds: lesson.sections[0].sourceIds, sectionLinks: lesson.sections[0].sectionLinks,
+    }));
+  });
+  await page.clock.install({ time: new Date("2026-11-30T09:00:00Z") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#study/safe-online-rollout");
+  await page.context().setOffline(true);
+  await page.getByRole("link", { name: "Review with flashcards" }).click();
+  await expect(page.getByRole("heading", { name: "Recall alpha" })).toBeVisible();
+  await expect(page.getByText("Answer for alpha")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "I remembered" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await expect(page.getByText("Answer for alpha")).toBeFocused();
+  await expect(page.locator("main .citations a").first()).toBeVisible();
+  await page.getByRole("button", { name: "Review again" }).click();
+  await expect(page.getByRole("heading", { name: "Recall beta" })).toBeFocused();
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.getByRole("button", { name: "I remembered" }).click();
+  await expect(page.getByRole("heading", { name: "You're caught up" })).toBeVisible();
+  await page.context().setOffline(false);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "You're caught up" })).toBeVisible();
+  await page.context().setOffline(true);
+  await page.clock.fastForward(10 * 60_000);
+  await expect(page.getByRole("heading", { name: "Recall alpha" })).toBeVisible();
+  await expect(page.getByText("1 ready to review")).toBeVisible();
+  await expect(page.getByText("Answer for alpha")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
 
 test("studies a cited lesson, practises it, and reloads progress", async ({ page }) => {
   await page.goto("/");

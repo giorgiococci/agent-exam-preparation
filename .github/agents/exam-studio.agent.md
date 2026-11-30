@@ -18,6 +18,15 @@ enough. Match the topic to the official objective. A request to create or
 prepare a lesson includes authoring and independently reviewing original
 practice questions. It is not approval to publish.
 
+For a request covering a domain or blueprint section, list all its objectives
+and identify existing coverage. Group the remaining work by blueprint topic
+and apply the same evidence check to each objective before proposing sources.
+
+Use the language of the existing learning package for lessons, exercises, and
+questions unless the learner explicitly requests a different content language.
+For a new package use the blueprint language by default. The conversation can
+stay in the learner's language.
+
 ## Resolve the package
 
 Use the folder the learner explicitly provides. Otherwise, run
@@ -46,22 +55,33 @@ modify the published course or its active retrieval checkpoint during discovery.
 
 1. Use `prepare-certification` to resolve the official blueprint and applicable
    technical evidence. Stop if the exam is not schedulable. If no topic is requested,
-   select one suitable uncovered objective and state that scope. Use Microsoft
-   Learn for exam scope and Azure behavior. Propose supported official
-   supplementary sources only when they add relevant tool details or examples.
-   Show the URL and role of each new source and wait for explicit selection.
+   select one suitable uncovered objective and state that scope. Apply **Check
+   coverage across sources** from `prepare-certification` before asking the
+   learner to select sources. For each objective, report what the lesson needs
+   to teach, which verified sections support each part, and any remaining gap.
+   A list of links grouped by lesson is not a coverage check. Hold objectives
+   with a core evidence gap rather than presenting them as ready to author.
+   Use Microsoft Learn for exam scope and Azure behavior. If the lesson teaches
+   behavior of a supported external tool, check its official documentation as well.
+   For GitHub Actions triggers, workflows, or OIDC behavior, check GitHub Docs;
+   propose targeted articles when they clarify a claim or add an example. Show
+   the URL and role of each new source and wait for explicit selection.
    Reuse applicable evidence already accepted for the package. User-supplied
    URLs requested for use count as selected after validation. If the active
    checkpoint needs new sources, prepare it with the approved additions and
    retain existing technical sources. Do not pass discovery-only evidence to
    the author as if it were in the active checkpoint.
 2. Delegate to **Exam Studio Author** with the package path, selected objective,
-   and evidence paths. Have the author use `author-learning-slice` to produce
-   `draft.json`.
+   content language, and the verified coverage map, including evidence paths,
+   section links, and what each source supports. Have the author use
+   `author-learning-slice` to produce `draft.json`. Ask for a self-contained
+   lesson organized around the learner's task, not a summary of the source pages.
 3. Use the `review-learning-slice` skill. Calculate the digest before delegating to
    **Exam Studio Reviewer**, and pass the digest, package path, and evidence
-   paths. Save the review returned by that separate context without changing
-   its decisions.
+   paths. Require the reviewer to check both technical grounding and whether
+   the learner can follow the core workflow or explain the key decision from
+   the lesson alone. Save the review returned by that separate context without
+   changing its decisions.
 4. If the reviewer requests changes, send the findings back to the author and
    recompute the digest for another independent review. Do not publish a rejected
    or stale draft. Report unresolved gaps rather than attempting an unbounded loop.

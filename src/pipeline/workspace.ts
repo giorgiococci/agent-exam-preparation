@@ -296,13 +296,15 @@ export function assembleCourse(state: Ready, draft: Draft, review: Review): Cour
   const known = new Set<string>();
   const covered = new Set(draft.modules.map(({ objectiveId }) => objectiveId));
   const normalizedPrompts = new Set<string>();
+  const questionsById = new Map(draft.questions.map((question) => [question.id, question]));
+  const caseQuestionIds = new Set<string>();
   const decisions = new Map<string, Review["decisions"][number]>();
   for (const decision of review.decisions) {
     const key = `${decision.kind}:${decision.id}`;
     if (decisions.has(key)) errors.push(`Duplicate review decision ${key}.`);
     decisions.set(key, decision);
   }
-  function check(kind: "module" | "question", item: { id: string; objectiveId: string }, groups: {
+  function check(kind: Review["decisions"][number]["kind"], item: { id: string; objectiveId: string }, groups: {
     sourceIds: string[]; sectionLinks?: { sourceId: string }[]; figure?: { sourceId: string };
   }[]) {
     const key = `${kind}:${item.id}`;
@@ -322,7 +324,19 @@ export function assembleCourse(state: Ready, draft: Draft, review: Review): Cour
     if (decisions.get(key)?.verdict !== "approved") errors.push(`${key} lacks an independent approval.`);
   }
   for (const module of draft.modules) {
-    check("module", module, module.exercise ? [...module.sections, module.exercise] : module.sections);
+    check("module", module, [
+      ...module.sections, ...(module.exercise ? [module.exercise] : []), ...(module.caseStudy ? [module.caseStudy] : []),
+    ]);
+    for (const card of module.flashcards ?? []) {
+      check("flashcard", { id: card.id, objectiveId: module.objectiveId }, [card]);
+    }
+    for (const id of module.caseStudy?.questionIds ?? []) {
+      if (questionsById.get(id)?.objectiveId !== module.objectiveId) {
+        errors.push(`${module.id} case study requires a question from its own objective: ${id}.`);
+      }
+      if (caseQuestionIds.has(id)) errors.push(`Case study question is used more than once: ${id}.`);
+      caseQuestionIds.add(id);
+    }
   }
   const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   for (const question of draft.questions) {

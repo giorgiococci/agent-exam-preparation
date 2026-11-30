@@ -86,7 +86,7 @@ the learner supplied a folder. The player defaults to the same AI-300 entry;
 | Certification discovery | Exam ID, Microsoft Learn study guide and credential page | Blueprint with exam ID, title, observed status, retrieval time, domains, nullable weight ranges, objective IDs, and revision |
 | Resource ingestion | Public Learn queries and explicitly selected URLs from Learn or supported official supplementary sources | Source records with publisher, title, canonical URL, retrieval time, and content fingerprint; the local checkpoint stores attributed evidence separately |
 | Knowledge mapping and authoring | Blueprint, evidence, chosen scope | `draft.json`: modules mapped to objective IDs, cited sections and examples, AI-generated questions, plus gaps derived from the blueprint |
-| Assessment review | Exact draft and checkpoint with a calculated input digest | `review.json`: independent reviewer, one decision and rationale per module and question, input digest; failed or missing decisions block publication |
+| Lesson and assessment review | Exact draft and checkpoint with a calculated input digest | `review.json`: independent verdict on source accuracy and self-contained teaching, one decision and rationale per module and question; failed or missing decisions block publication |
 | Publication | Valid draft, evidence, review | Versioned `course.json` containing only approved material and a complete covered/gap matrix; old releases remain intact |
 | Learning and practice | Published course and scoped progress | Objective completion, practice outcomes, timed attempts and review, stored separately from content |
 

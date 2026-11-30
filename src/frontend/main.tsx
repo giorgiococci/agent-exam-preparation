@@ -4,14 +4,15 @@ import course from "virtual:exam-course";
 import type { Question } from "../contracts.ts";
 import { covered, lessonHref, LessonNavigation, orderedLessons, StudyIndex, studyHref } from "./guide.tsx";
 import type { CoverageFilter } from "./guide.tsx";
-import { finishExam, initialProgress, readProgress, startExam } from "./study.ts";
+import { LessonBlocks } from "./lesson-format.tsx";
+import { dueFlashcards, finishExam, initialProgress, rateFlashcard, readProgress, standaloneQuestions, startExam } from "./study.ts";
 import type { Attempt, ExamResult, Progress } from "./study.ts";
 import "./style.css";
 
-const pages = ["Overview", "Study guide", "Practice", "Mock exam", "Results"] as const;
+const pages = ["Overview", "Study guide", "Flashcards", "Practice", "Mock exam", "Results"] as const;
 type Page = typeof pages[number];
 const pageHrefs: Record<Page, string> = {
-  Overview: "", "Study guide": studyHref, Practice: "#practice", "Mock exam": "#mock-exam", Results: "#results",
+  Overview: "", "Study guide": studyHref, Flashcards: "#flashcards", Practice: "#practice", "Mock exam": "#mock-exam", Results: "#results",
 };
 
 function readLocation() {
@@ -25,6 +26,9 @@ function navigate(page: Page, id?: string) {
 
 const storageKey = `exam-studio:1:${course.examId}`;
 const bank = new Map(course.questions.map((question) => [question.id, question]));
+const practiceBank = standaloneQuestions(course);
+const flashcardDeck = orderedLessons.flatMap(({ module }) =>
+  (module.flashcards ?? []).map((card) => ({ card, lessonId: module.id, lessonTitle: module.title })));
 const sources = new Map(course.sources.map((source) => [source.id, source]));
 const objectives = new Map(course.blueprint.domains.flatMap((domain) => domain.objectives.map((item) => [item.id, item] as const)));
 const objectiveTitle = (id: string) => objectives.get(id)?.title ?? id;
@@ -117,7 +121,7 @@ function Practice({ initialObjective, record, study }: {
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<string>();
   const [marked, setMarked] = useState(false);
-  const pool = course.questions.filter((q) => (objective === "all" || q.objectiveId === objective)
+  const pool = practiceBank.filter((q) => (objective === "all" || q.objectiveId === objective)
     && (difficulty === "all" || q.difficulty === difficulty));
   const question = pool[index];
   const reset = (position: number) => { setIndex(position); setAnswer(undefined); setMarked(false); };
@@ -125,7 +129,7 @@ function Practice({ initialObjective, record, study }: {
     <div className="controls">
       <label>Objective<select value={objective} onChange={(event) => { setObjective(event.target.value); reset(0); }}>
         <option value="all">All available objectives</option>
-        {[...new Set(course.questions.map((item) => item.objectiveId))].map((id) =>
+        {[...new Set(practiceBank.map((item) => item.objectiveId))].map((id) =>
           <option value={id} key={id}>{objectiveTitle(id)}</option>)}
       </select></label>
       <label>Difficulty<select value={difficulty} onChange={(event) => { setDifficulty(event.target.value); reset(0); }}>
@@ -152,7 +156,7 @@ function Exam({ active, submit, update, begin, discard }: {
   active: Attempt | null; submit: () => void; update: (fn: (value: Attempt) => Attempt) => void;
   begin: (questions: number, minutes: number) => void; discard: () => void;
 }) {
-  const [count, setCount] = useState(course.questions.length);
+  const [count, setCount] = useState(practiceBank.length);
   const [minutes, setMinutes] = useState(8);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -160,12 +164,13 @@ function Exam({ active, submit, update, begin, discard }: {
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, [active?.id]);
+  if (!active && !practiceBank.length) return <p>No standalone questions are available for a timed attempt.</p>;
   if (!active) return <form className="panel" onSubmit={(event) => { event.preventDefault(); begin(count, minutes); }}>
     <h2>Start a timed practice attempt</h2>
     <p>The timer keeps running if you close or reload this tab. Answers and flags are saved on this browser.
       You will see explanations after submission. This is not a full AI-300 exam simulation.</p>
     <div className="controls">
-      <label>Question count<input type="number" min="1" max={course.questions.length} required value={count || ""}
+      <label>Question count<input type="number" min="1" max={practiceBank.length} required value={count || ""}
         onChange={(event) => setCount(Number(event.target.value))} /></label>
       <label>Duration (minutes)<input type="number" min="1" max="120" required value={minutes || ""}
         onChange={(event) => setMinutes(Number(event.target.value))} /></label>
@@ -216,6 +221,99 @@ function Results({ attempts }: { attempts: ExamResult[] }) {
     </details>)}</div> : <p>No exam attempts yet.</p>;
 }
 
+function CaseStudy({ item }: { item: NonNullable<typeof course.modules[number]["caseStudy"]> }) {
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const questions = item.questionIds.flatMap((id) => {
+    const question = bank.get(id);
+    return question ? [question] : [];
+  });
+  const complete = questions.every(({ id }) => Object.hasOwn(answers, id));
+  if (questions.length !== item.questionIds.length) return <p role="alert">This case refers to questions that are not available.</p>;
+  const correct = questions.filter(({ id, correctOptionId }) => answers[id] === correctOptionId).length;
+  return <section className="guided-exercise case-study" aria-label="Case study">
+    <p className="eyebrow">Case study · Simulation</p>
+    <h3>{item.title}</h3>
+    <p>No Azure resources are needed. Answer all questions to reveal feedback. This attempt is not saved.</p>
+    <p>{item.scenario}</p>
+    <Examples items={item.examples} />
+    {questions.map((question, index) => <div key={question.id}>
+      <p className="eyebrow">Question {index + 1} of {questions.length} · AI-generated</p>
+      <Options question={question} value={answers[question.id]} disabled={submitted}
+        onSelect={(answer) => setAnswers((value) => ({ ...value, [question.id]: answer }))} />
+    </div>)}
+    {!submitted && <button className="primary" disabled={!complete} onClick={() => setSubmitted(true)}>Submit case study</button>}
+    <div aria-live="polite">
+      {submitted && <>
+        <h4>{correct} / {questions.length} correct</h4>
+        {questions.map((question, index) => <section key={question.id} aria-label={`Question ${index + 1} feedback`}>
+          <Explanation question={question} answer={answers[question.id]} />
+        </section>)}
+        <Citations ids={item.sourceIds} links={item.sectionLinks} />
+        <button onClick={() => { setAnswers({}); setSubmitted(false); }}>Try case again</button>
+      </>}
+    </div>
+  </section>;
+}
+
+function Flashcards({ progress, rate }: {
+  progress: Progress["flashcards"]; rate: (id: string, remembered: boolean, now: number) => void;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const [revealedId, setRevealedId] = useState<string>();
+  const [rated, setRated] = useState(false);
+  const prompt = useRef<HTMLHeadingElement>(null);
+  const answer = useRef<HTMLParagraphElement>(null);
+  const due = dueFlashcards(flashcardDeck, progress, now);
+  const current = due.find(({ card }) => card.id === revealedId) ?? due[0];
+  const nextDue = flashcardDeck.reduce((next, { card }) => {
+    const time = progress && Object.hasOwn(progress, card.id) ? progress[card.id].dueAt : undefined;
+    return time !== undefined && time > now ? Math.min(next, time) : next;
+  }, Infinity);
+  useEffect(() => {
+    if (!Number.isFinite(nextDue)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(86_400_000, Math.max(0, nextDue - Date.now())));
+    return () => clearTimeout(timer);
+  }, [nextDue, now]);
+  useEffect(() => {
+    if (rated) prompt.current?.focus();
+  }, [current?.card.id, rated]);
+  useEffect(() => {
+    if (revealedId) answer.current?.focus();
+  }, [revealedId]);
+  if (!flashcardDeck.length) return <p>No flashcards are published for this course yet.</p>;
+  if (!current) return <section className="panel">
+    <h2 tabIndex={-1} ref={prompt}>You're caught up</h2>
+    <p>Next review: {new Date(nextDue).toLocaleString()}.</p>
+    <a href={studyHref}>Back to study guide</a>
+  </section>;
+  const { card, lessonId, lessonTitle } = current;
+  const revealed = revealedId === card.id;
+  function grade(remembered: boolean) {
+    const time = Date.now();
+    rate(card.id, remembered, time);
+    setRevealedId(undefined);
+    setRated(true);
+    setNow(time);
+  }
+  return <section className="panel">
+    <p className="eyebrow">{due.length} ready to review</p>
+    <h2 tabIndex={-1} ref={prompt}>{card.prompt}</h2>
+    <a href={lessonHref(lessonId)}>{lessonTitle}</a>
+    {!revealed ? <div className="actions">
+      <button className="primary" onClick={() => setRevealedId(card.id)}>Show answer</button>
+    </div> : <>
+      <p tabIndex={-1} ref={answer}>{card.answer}</p>
+      {card.example && <p><strong>Example:</strong> {card.example}</p>}
+      <Citations ids={card.sourceIds} links={card.sectionLinks} />
+      <div className="actions">
+        <button onClick={() => grade(false)}>Review again</button>
+        <button className="primary" onClick={() => grade(true)}>I remembered</button>
+      </div>
+    </>}
+  </section>;
+}
+
 function Lesson({ module, completed, onComplete }: {
   module: typeof course.modules[number]; completed: boolean; onComplete: () => void;
 }) {
@@ -223,6 +321,7 @@ function Lesson({ module, completed, onComplete }: {
     <p>{module.summary}</p>
     {module.sections.map((section) => <details key={section.title} open>
       <summary>{section.title}</summary>{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+      <LessonBlocks blocks={section.blocks} />
       <Examples items={section.examples} />
       {section.figure && <SourceFigure figure={section.figure} links={section.sectionLinks} />}
       <Citations ids={section.sourceIds} links={section.sectionLinks} />
@@ -240,9 +339,12 @@ function Lesson({ module, completed, onComplete }: {
       </details>
       <Citations ids={module.exercise.sourceIds} links={module.exercise.sectionLinks} />
     </section>}
+    {module.caseStudy && <CaseStudy item={module.caseStudy} />}
     <div className="actions">
       <button className="primary" disabled={completed} onClick={onComplete}>{completed ? "Lesson completed" : "Mark lesson complete"}</button>
-      <button onClick={() => navigate("Practice", module.objectiveId)}>Practice this slice</button>
+      {(practiceBank.some(({ objectiveId }) => objectiveId === module.objectiveId) || !module.caseStudy) &&
+        <button onClick={() => navigate("Practice", module.objectiveId)}>Practice this slice</button>}
+      {module.flashcards?.length && <a href={pageHrefs.Flashcards}>Review with flashcards</a>}
     </div>
   </article>;
 }
@@ -263,7 +365,7 @@ function App() {
   const previousLesson = orderedLessons[lessonIndex - 1];
   const nextLesson = orderedLessons[lessonIndex + 1];
   const firstIncomplete = orderedLessons.find(({ module }) => !progress.completed.includes(module.id));
-  const practiceObjective = id && course.questions.some((question) => question.objectiveId === id) ? id : "all";
+  const practiceObjective = id && practiceBank.some((question) => question.objectiveId === id) ? id : "all";
   const attempts = progress.results.length;
   const complete = course.modules.filter((module) => progress.completed.includes(module.id)).length;
   const latest = progress.results.at(-1);
@@ -329,7 +431,7 @@ function App() {
     <aside className={page === "Study guide" ? "rail rail-study" : "rail"}>
       <div className="brand"><span className="brand-icon" aria-hidden="true">E</span><div>Exam Studio<small>Local learning workspace</small></div></div>
       <div className="course-tile"><span className="eyebrow">Current certification</span><strong>{course.examId}</strong></div>
-      <nav aria-label="Study workspace">{pages.map((item) => <button key={item} aria-current={page === item ? "page" : undefined}
+      <nav aria-label="Study workspace">{pages.filter((item) => item !== "Flashcards" || flashcardDeck.length).map((item) => <button key={item} aria-current={page === item ? "page" : undefined}
         onClick={() => { if (page !== item || item === "Study guide") navigate(item); }}>{item}</button>)}</nav>
       {page === "Study guide" && <LessonNavigation currentId={lesson?.module.id} />}
       <div className="rail-footer">Progress stays in this browser.</div>
@@ -378,6 +480,11 @@ function App() {
         {id && <p role="alert" className="notice">That lesson is not available in this course release. Choose a lesson below.</p>}
         <StudyIndex search={search} filter={filter} completed={progress.completed} onSearch={setSearch} onFilter={setFilter} />
       </>)}
+      {page === "Flashcards" && <Flashcards progress={progress.flashcards} rate={(cardId, remembered, now) => setProgress((value) => {
+        const cards = value.flashcards;
+        const previous = cards && Object.hasOwn(cards, cardId) ? cards[cardId] : undefined;
+        return { ...value, flashcards: { ...cards, [cardId]: rateFlashcard(previous, remembered, now) } };
+      })} />}
       {page === "Practice" && id && practiceObjective === "all" &&
         <p role="alert" className="notice">No questions are available for the linked objective. Showing all available questions.</p>}
       {page === "Practice" && <Practice key={practiceObjective} initialObjective={practiceObjective}

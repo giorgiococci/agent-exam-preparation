@@ -69,25 +69,42 @@ export const sourceSchema = z.discriminatedUnion("publisher", [
 ]);
 const sourceIds = z.array(id).min(1);
 const sectionLinks = z.array(z.strictObject({ sourceId: id, anchor: id, label: text })).min(1).optional();
-const examples = z.array(z.discriminatedUnion("format", [
+const exampleList = z.array(z.discriminatedUnion("format", [
   z.strictObject({ label: text, format: z.literal("json"), content: z.json() }),
   z.strictObject({ label: text, format: z.literal("text"), content: text }),
-])).min(1).optional();
+])).min(1);
+const examples = exampleList.optional();
 const figureSchema = z.strictObject({
   sourceId: id,
   path: z.string().regex(/^media\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:png|jpe?g|webp)$/i),
   alt: text,
   caption: text,
 });
+const lessonBlock = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("paragraph"), text }),
+  z.strictObject({ type: z.literal("list"), items: z.array(text).min(2) }),
+  z.strictObject({ type: z.literal("table"), caption: text, columns: z.array(text).min(2),
+    rows: z.array(z.array(text)).min(1) })
+    .refine(({ columns, rows }) => rows.every((row) => row.length === columns.length),
+      { message: "Every table row must match the column count.", path: ["rows"] }),
+]);
+const flashcardSchema = z.strictObject({
+  id, prompt: text, answer: text, example: text.optional(), sourceIds, sectionLinks,
+});
 const moduleSchema = z.strictObject({
   id, objectiveId: id, title: text, summary: text,
   sections: z.array(z.strictObject({
     title: text, paragraphs: z.array(text).min(1), sourceIds, sectionLinks, examples, figure: figureSchema.optional(),
+    blocks: z.array(lessonBlock).min(1).optional(),
   })).min(2),
   exercise: z.strictObject({
     title: text, scenario: text, examples, tasks: z.array(text).min(1),
     solution: z.array(text).min(1), sourceIds, sectionLinks,
   }).optional(),
+  caseStudy: z.strictObject({
+    title: text, scenario: text, examples: exampleList, questionIds: z.array(id).min(2), sourceIds, sectionLinks,
+  }).optional(),
+  flashcards: z.array(flashcardSchema).min(1).optional(),
 });
 export const questionSchema = z.strictObject({
   id, objectiveId: id, type: z.literal("single-choice"), origin: z.literal("ai-generated"),
@@ -103,7 +120,7 @@ export const draftSchema = z.strictObject(learningContent);
 export const reviewSchema = z.strictObject({
   schemaVersion: z.literal(1), inputDigest: sha256, reviewer: text, reviewedAt: dateTime,
   decisions: z.array(z.strictObject({
-    kind: z.enum(["module", "question"]), id, verdict: z.enum(["approved", "revise"]), rationale: text,
+    kind: z.enum(["module", "question", "flashcard"]), id, verdict: z.enum(["approved", "revise"]), rationale: text,
   })).min(1),
 });
 export const courseSchema = z.strictObject({
@@ -118,3 +135,5 @@ export type Draft = z.infer<typeof draftSchema>;
 export type Review = z.infer<typeof reviewSchema>;
 export type Course = z.infer<typeof courseSchema>;
 export type Question = z.infer<typeof questionSchema>;
+export type LessonBlock = z.infer<typeof lessonBlock>;
+export type Flashcard = z.infer<typeof flashcardSchema>;

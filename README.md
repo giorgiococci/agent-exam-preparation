@@ -45,6 +45,21 @@ Reading and practising require no model, Azure subscription, or external network
 once dependencies and the course are available. Opening source links still needs
 internet access. A lesson figure loads automatically from Microsoft Learn when
 you scroll near it. The caption remains available offline.
+Lessons can also use short emphasis, bullet lists, and comparison tables.
+Search includes the text in those blocks.
+
+When a lesson includes a case study, answer all questions using the shared
+simulation materials. Submit once to see the score and explanations. The case
+attempt is not saved, and its questions are not shown separately in Practice or
+Mock exam without their shared context.
+
+When a course includes flashcards, open them from **Flashcards** or from the
+lesson. Try to answer before revealing the back and its sources. **Review again**
+brings the card back in ten minutes. **I remembered** schedules the next review
+after 1, 3, 7, 14, or 30 days as you recall it successfully. Flashcards do not
+count toward practice or exam scores. Their schedule is saved locally and
+included in progress export and import.
+
 Progress is specific to the browser profile and URL origin,
 including the port. Keep the same origin or transfer progress by JSON export.
 
@@ -72,6 +87,13 @@ interrupted fetch. Proposals and selections are saved under
 `.exam-studio/discovery`. They do not update the active evidence checkpoint,
 draft, review, or published course.
 
+When coordinating research, Exam Studio checks the relevant sections before
+asking you to select sources. For each objective, it shows which teaching
+points the verified sections support and what is still missing. One page is
+enough only if it covers the core points; otherwise it combines complementary
+sources and follows targeted references. It does not add new sources to the
+package without approval.
+
 ## Generate or refresh a slice
 
 In VS Code, choose the **Copilot** harness and the **Exam Studio** agent. For example:
@@ -85,10 +107,13 @@ folder instead, or asks you for a folder if the configured path is unavailable.
 It does not scan for packages. Check the exact path with
 `npm run studio -- package-path AI-300`.
 
-The coordinator asks you to select any new sources, then
+For a whole domain, the coordinator identifies what is already covered and
+groups the remaining objectives by blueprint topic. It asks you to select
+any new sources for objectives with sufficient evidence, then
 delegates lesson authoring and independent review to separate agents. Any guided
 exercise is a simulation. The coordinator shows the reviewed draft and waits
 for your approval before publishing.
+Content follows the existing package language unless you request another one.
 
 The CLI commands are also available directly:
 
@@ -166,6 +191,6 @@ before running them if it points to another course.
 The [architecture](./docs/architecture.md) covers component reuse, data contracts,
 the publication gate, and the remaining MVP work. The current slice supports one
 English Microsoft outline per exam and single-choice questions. It does not yet
-provide full coverage, flashcards, weighted full mock exams, external document
+provide full coverage, weighted full mock exams, external document
 ingestion, or a generation UI. Client-side answer hiding is a study feature, not
 an exam security boundary.

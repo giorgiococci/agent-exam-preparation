@@ -1,6 +1,6 @@
 import { useState } from "react";
 import course from "virtual:exam-course";
-import type { Course } from "../contracts.ts";
+import type { Course, LessonBlock } from "../contracts.ts";
 
 type Module = Course["modules"][number];
 type Examples = Module["sections"][number]["examples"];
@@ -15,17 +15,29 @@ export const covered = course.coverage.filter(({ status }) => status === "covere
 const exampleTerms = (items: Examples) => items?.flatMap(({ label, content }) =>
   [label, typeof content === "string" ? content : JSON.stringify(content)]) ?? [];
 
+const blockTerms = (block: LessonBlock) => {
+  switch (block.type) {
+    case "paragraph": return [block.text];
+    case "list": return block.items;
+    case "table": return [block.caption, ...block.columns, ...block.rows.flat()];
+  }
+};
+
 function indexLesson(module: Module) {
-  const { exercise } = module;
-  const sections = module.sections.map(({ title, paragraphs, examples, figure, sectionLinks }) => ({
+  const { exercise, caseStudy } = module;
+  const sections = module.sections.map(({ title, paragraphs, blocks, examples, figure, sectionLinks }) => ({
     title,
-    text: [title, ...paragraphs, ...exampleTerms(examples), figure?.alt, figure?.caption,
+    text: [title, ...paragraphs, ...(blocks?.flatMap(blockTerms) ?? []), ...exampleTerms(examples), figure?.alt, figure?.caption,
       ...(sectionLinks?.map(({ label }) => label) ?? [])].join(" ").toLowerCase(),
   }));
   if (exercise) sections.push({
     title: exercise.title,
     text: [exercise.title, exercise.scenario, ...exercise.tasks, ...exercise.solution,
       ...exampleTerms(exercise.examples)].join(" ").toLowerCase(),
+  });
+  if (caseStudy) sections.push({
+    title: caseStudy.title,
+    text: [caseStudy.title, caseStudy.scenario, ...exampleTerms(caseStudy.examples)].join(" ").toLowerCase(),
   });
   return { module, sections, text: [module.title, module.summary, ...sections.map(({ text }) => text)].join(" ").toLowerCase() };
 }
