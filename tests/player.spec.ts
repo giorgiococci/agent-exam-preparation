@@ -1,14 +1,19 @@
 import { expect, test } from "@playwright/test";
 
+const rollout = "Roll out an online model without losing your rollback path";
+const troubleshooting = "Test and troubleshoot a managed online endpoint";
+const inference = "Choose and deploy online or batch inference";
+
 test("studies a cited lesson, practises it, and reloads progress", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("2 / 58", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 / 58", { exact: true })).toBeVisible();
   await expect(page.getByText("Limited exam coverage")).toBeVisible();
   await page.getByRole("button", { name: "Study guide", exact: true }).click();
-  await page.getByRole("searchbox").fill("does not exist");
-  await expect(page.getByText("No lessons match this search.")).toBeVisible();
+  await page.getByRole("searchbox").fill("zz-no-such-topic-zz");
+  await expect(page.getByRole("status")).toHaveText("No objectives or lessons match your search and filters.");
   await page.getByRole("searchbox").fill("canary");
-  await expect(page.getByRole("heading", { name: /without losing your rollback path/ })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: rollout, exact: true }).click();
+  await expect(page.getByRole("heading", { name: rollout })).toBeVisible();
   await expect(page.getByRole("link", { name: "Safe rollout: define the endpoint and deployment" }))
     .toHaveAttribute("href", /learn\.microsoft\.com\/.*#define-the-endpoint-and-deployment$/);
   await page.getByRole("button", { name: "Mark lesson complete" }).click();
@@ -19,7 +24,8 @@ test("studies a cited lesson, practises it, and reloads progress", async ({ page
   await expect(page.getByRole("link", { name: "Test with mirrored traffic without changing the client response" }))
     .toHaveAttribute("href", /#test-the-deployment-with-mirrored-traffic$/);
   await page.reload();
-  await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await expect(page.getByText("1 / 3", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Results" }).click();
   await expect(page.getByText(/1 \/ 1 correct/)).toBeVisible();
   const downloaded = page.waitForEvent("download");
@@ -30,12 +36,129 @@ test("studies a cited lesson, practises it, and reloads progress", async ({ page
   await expect(page.getByRole("status")).toHaveText("Progress imported.");
 });
 
+test("finds objectives and lesson content while keeping coverage and filters visible", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.getByRole("link", { name: "View coverage map" }).click();
+  await expect(page.getByText("3 / 58 objectives covered", { exact: true })).toBeVisible();
+  await expect(page.getByText(/55 not covered/)).toBeVisible();
+  const search = page.getByRole("searchbox");
+  const coverage = page.getByRole("combobox", { name: "Coverage", exact: true });
+  const { width, height } = await search.evaluate((input) => {
+    const { width, height } = input.getBoundingClientRect();
+    return { width, height };
+  });
+  expect(width).toBeGreaterThanOrEqual(600);
+  expect(height).toBeGreaterThanOrEqual(52);
+  await coverage.selectOption("covered");
+  await expect(page.getByRole("status")).toHaveText("3 of 58 objectives match");
+  await expect(page.getByRole("main").getByRole("link", { name: rollout, exact: true })).toBeVisible();
+  await search.fill("4.5-SECOND  budget");
+  await expect(page.getByRole("status")).toHaveText("1 of 58 objectives match");
+  await expect(page.getByText("Found in: Investigate a simulated timeout")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: troubleshooting, exact: true }).click();
+  await page.getByRole("link", { name: "Back to study guide" }).click();
+  await expect(search).toHaveValue("4.5-SECOND  budget");
+  await expect(coverage).toHaveValue("covered");
+  await search.fill("datastores");
+  await expect(page.getByRole("status")).toHaveText("No objectives or lessons match your search and filters.");
+  await coverage.selectOption("gap");
+  await expect(page.getByRole("status")).toHaveText("1 of 58 objectives match");
+  const gap = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Create and manage datastores" }) });
+  await expect(gap.getByText("Not covered", { exact: true })).toBeVisible();
+  await expect(gap.getByRole("link")).toHaveCount(0);
+  await search.clear();
+  await expect(page.getByRole("status")).toHaveText("55 of 58 objectives match");
+  await expect(page.getByRole("main").getByRole("link", { name: rollout, exact: true })).toHaveCount(0);
+});
+
+test("opens one lesson at a time and resumes the next incomplete lesson in blueprint order", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Continue studying" }).click();
+  const firstHeading = page.getByRole("heading", { name: inference, level: 1 });
+  const secondHeading = page.getByRole("heading", { name: troubleshooting, level: 1 });
+  await expect(firstHeading).toBeFocused();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  const pager = page.getByRole("navigation", { name: "Adjacent lessons" });
+  await expect(pager.getByRole("link", { name: /Previous lesson/ })).toHaveCount(0);
+  await pager.getByRole("link", { name: /Next lesson.*troubleshoot/ }).click();
+  await expect(secondHeading).toBeVisible();
+  await expect(firstHeading).toHaveCount(0);
+  await expect(page).toHaveURL(/#study\/test-and-troubleshoot-model-endpoints$/);
+  await page.reload();
+  await expect(secondHeading).toBeVisible();
+  await page.goBack();
+  await expect(firstHeading).toBeVisible();
+  await page.goForward();
+  await expect(secondHeading).toBeVisible();
+  await pager.getByRole("link", { name: /Previous lesson.*batch inference/ }).click();
+  await expect(firstHeading).toBeVisible();
+  await page.getByRole("button", { name: "Mark lesson complete" }).click();
+  await page.getByRole("link", { name: "Back to study guide" }).click();
+  const completed = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: inference, exact: true }) });
+  await expect(completed.getByText("Completed", { exact: true })).toBeVisible();
+  await expect(completed.getByText("Covered", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.getByRole("button", { name: "Continue studying" }).click();
+  await expect(secondHeading).toBeVisible();
+  await page.goto("/#study/unavailable-lesson");
+  await expect(page.getByRole("alert")).toHaveText(/That lesson is not available/);
+  await expect(page.getByRole("main").getByRole("link", { name: rollout, exact: true })).toBeVisible();
+});
+
+test("keeps published lesson links available in the study side menu while reading", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto("/#study");
+  const rail = page.getByRole("navigation", { name: "Published lessons" });
+  await expect(rail.getByRole("link")).toHaveText([inference, troubleshooting, rollout]);
+  await page.getByRole("searchbox").fill("datastores");
+  await rail.getByRole("link", { name: troubleshooting, exact: true }).click();
+  await expect(page.getByRole("heading", { name: troubleshooting, level: 1 })).toBeFocused();
+  await expect(rail.getByRole("link", { name: troubleshooting })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Mark lesson complete" }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(640);
+  const rolloutLink = rail.getByRole("link", { name: rollout });
+  await expect(rolloutLink).toBeInViewport();
+  await rolloutLink.click();
+  await expect(page.getByRole("heading", { name: rollout, level: 1 })).toBeFocused();
+  await expect(rail.locator('[aria-current="page"]')).toHaveText(rollout);
+  await page.getByRole("link", { name: "Back to study guide" }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("datastores");
+  await page.getByRole("button", { name: "Practice", exact: true }).click();
+  await expect(rail).toHaveCount(0);
+});
+
+test("finds the online and batch lesson and studies its exercise offline", async ({ page }) => {
+  await page.route(/https:\/\//, (route) => route.abort());
+  await page.goto("/#study");
+  await page.getByRole("searchbox").fill("mini_batch_size");
+  await expect(page.getByText("Found in: Assemble a batch model deployment and follow the job")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: inference, exact: true }).click();
+  const diagram = page.getByRole("figure").filter({ has: page.getByRole("link", { name: "Diagram source: Microsoft Learn" }) });
+  await diagram.scrollIntoViewIfNeeded();
+  await expect(diagram.getByRole("status")).toHaveText(/Diagram unavailable/);
+  await expect(diagram.getByRole("link")).toHaveAttribute("href", /concept-endpoints-batch.*#batch-deployments$/);
+  const exercise = page.getByRole("region", { name: "Guided exercise" });
+  await expect(exercise.getByText(/Job still running; no predictions file confirmed/)).toBeVisible();
+  await expect(exercise.getByText(/The report is not ready at 01:10/)).toBeHidden();
+  await exercise.getByText("Show worked solution").click();
+  await expect(exercise.getByText(/The report is not ready at 01:10/)).toBeVisible();
+  await page.getByRole("button", { name: "Practice this slice" }).click();
+  await expect(page.getByLabel("Objective").locator("option:checked")).toHaveText(
+    "Deploy models as real-time or batch endpoints with managed inference options");
+  await expect(page.getByText(/Question 1 of 5/)).toBeVisible();
+  await page.getByRole("radio", { name: /Serve the model through a managed online endpoint/ }).check();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await expect(page.getByRole("heading", { name: "Correct", exact: true })).toBeVisible();
+});
+
 test("completes the troubleshooting exercise and opens objective practice with no Azure access", async ({ page }) => {
   await page.route(/https:\/\//, (route) => route.abort());
   await page.goto("/");
   await page.getByRole("button", { name: "Study guide", exact: true }).click();
-  await page.getByRole("searchbox").fill("simulated timeout");
-  const lesson = page.getByRole("article").filter({ hasText: "Test and troubleshoot a managed online endpoint" });
+  await page.getByRole("searchbox").fill("exceeded its 4.5-second budget");
+  await page.getByRole("main").getByRole("link", { name: troubleshooting, exact: true }).click();
+  const lesson = page.getByRole("article");
   const exercise = lesson.getByRole("region", { name: "Guided exercise" });
   await expect(exercise.getByText("No Azure subscription, account, or resources required.")).toBeVisible();
   const request = lesson.locator('pre[aria-label="Simulated request body: POST /score"] code');
@@ -44,7 +167,6 @@ test("completes the troubleshooting exercise and opens objective practice with n
   const traffic = exercise.locator('pre[aria-label="Simulated traffic log (selected fields)"] code');
   await expect(traffic).toBeVisible();
   expect(await traffic.textContent()).toBe('{\n  "DeploymentName": "green",\n  "ResponseCode": 408,\n  "TotalDurationMs": 5012\n}');
-  await page.getByRole("searchbox").fill("exceeded its 4.5-second budget");
   await expect(exercise.getByText(/feature lookup exceeded its 4.5-second budget/)).toBeVisible();
   const solution = exercise.getByText(/Focus on the feature lookup on green/);
   await expect(solution).toBeHidden();
@@ -77,6 +199,7 @@ test("deep-links the mirroring limits and displays the figure without a click", 
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Study guide", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: rollout, exact: true }).click();
   await expect(page.getByText(/at most 50% of traffic/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Mirroring limits:", exact: false })).toHaveAttribute("href", sectionUrl);
   const figure = page.getByRole("figure").filter({ has: page.getByRole("link", { name: "Diagram source: Microsoft Learn" }) });
@@ -87,7 +210,6 @@ test("deep-links the mirroring limits and displays the figure without a click", 
 
   offline = true;
   await page.reload();
-  await page.getByRole("button", { name: "Study guide", exact: true }).click();
   await figure.scrollIntoViewIfNeeded();
   await expect(figure.getByRole("status")).toHaveText(/Diagram unavailable/);
   await expect(figure.getByText(/green receives copies of 10%/)).toBeVisible();
@@ -122,7 +244,17 @@ test("keeps study controls usable at a narrow dark-mode viewport", async ({ page
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   await page.getByRole("button", { name: "Study guide", exact: true }).click();
-  await page.getByRole("searchbox").fill("simulated timeout");
+  const search = page.getByRole("searchbox");
+  expect(await search.evaluate((input) => input.getBoundingClientRect().width)).toBeGreaterThanOrEqual(280);
+  await search.fill("simulated timeout");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const rail = page.getByRole("navigation", { name: "Published lessons" });
+  const toggle = rail.getByRole("button", { name: "Published lessons" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await rail.getByRole("link", { name: troubleshooting, exact: true }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const exercise = page.getByRole("region", { name: "Guided exercise" });
   const log = exercise.locator('pre[aria-label^="Simulated application log"]');
   await expect(log).toBeVisible();
@@ -131,6 +263,6 @@ test("keeps study controls usable at a narrow dark-mode viewport", async ({ page
   await page.getByRole("button", { name: "Practice", exact: true }).click();
   await expect(page.getByLabel("Difficulty")).toBeVisible();
   await page.getByLabel("Difficulty").selectOption("advanced");
-  await expect(page.getByText(/Question 1 of 3/)).toBeVisible();
+  await expect(page.getByText(/Question 1 of 4/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

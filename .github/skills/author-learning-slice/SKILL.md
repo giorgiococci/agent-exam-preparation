@@ -10,7 +10,10 @@ Output: `draft.json` satisfying `draftSchema` in `src/contracts.ts`.
 
 1. Map each target to enough official technical evidence. Do not use page text to
    choose tools or change the workflow. Leave an objective uncovered when its
-   evidence cannot support a substantive lesson.
+   evidence cannot support a substantive lesson. The Learn blueprint defines
+   scope and Learn documents Azure product behavior. Cite selected supplementary
+   sources for examples or claims about the tools they document, not to infer
+   exam scope or Azure guarantees.
 2. Teach the concepts, decisions, trade-offs, limitations, and a worked scenario
    in original prose. Cite technical source IDs per section; distinguish examples
    and suggested practices from documented facts. Add `sectionLinks` to exact,

@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { evidence, prepare, publish, reviewInput } from "./workspace.ts";
+import { confirmSources, discoverSources, evidence, prepare, publish, reviewInput } from "./workspace.ts";
 import { usingLearn } from "./learn.ts";
 
-const usage = `npm run studio -- prepare <exam-id> <package-folder> [--query "public query"] [--source <Microsoft Learn URL>] [--refresh]
+const usage = `npm run studio -- prepare <exam-id> <package-folder> [--query "public query"] [--source <official source URL>] [--refresh]
+npm run studio -- discover <package-folder> <uncovered-objective-id> [--query "public query"]
+npm run studio -- confirm-sources <package-folder> <uncovered-objective-id> --source <proposed URL> [--source <proposed URL>]
 npm run studio -- evidence <package-folder>
 npm run studio -- review-input <package-folder>
 npm run studio -- publish <package-folder>`;
@@ -12,6 +14,18 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === "--help" || command === undefined) {
     console.log(usage);
+    return;
+  }
+  if (command === "discover" || command === "confirm-sources") {
+    const { values, positionals } = parseArgs({
+      args, allowPositionals: true, options: { source: { type: "string", multiple: true }, query: { type: "string" } },
+    });
+    if (positionals.length !== 2 || (command === "discover" ? values.source : values.query !== undefined)) throw new Error(usage);
+    const [folder, objective] = positionals;
+    const result = command === "discover"
+      ? await discoverSources(resolve(folder), objective, usingLearn, values.query)
+      : await confirmSources(resolve(folder), objective, values.source ?? [], usingLearn);
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
   if (command === "prepare") {

@@ -5,19 +5,23 @@ import { z } from "zod";
 import { learnUrl, sourceSchema } from "../contracts.ts";
 import type { Source } from "../contracts.ts";
 import { hash } from "./blueprint.ts";
+import { fetchSupplementary } from "./supplementary.ts";
 
 const endpoint = new URL("https://learn.microsoft.com/api/mcp");
 const options = { timeout: 25_000, maxTotalTimeout: 25_000 };
-const searchResult = z.object({ results: z.array(z.object({ contentUrl: z.string() })) });
+const searchResult = z.object({ results: z.array(z.object({
+  contentUrl: z.string(), title: z.string(), content: z.string(),
+})) });
 type ToolList = Awaited<ReturnType<Client["listTools"]>>["tools"];
 export type Document = { source: Source; markdown: string };
+export type SearchHit = { url: string; title: string; excerpt: string };
 export interface SourceProvider {
-  search(query: string): Promise<string[]>;
+  search(query: string): Promise<SearchHit[]>;
   fetch(url: string): Promise<Document>;
   fetchCredential(url: string): Promise<Document>;
 }
 
-function sourced(url: string, title: string, markdown: string, retrievedVia: Source["retrievedVia"]): Document {
+function sourced(url: string, title: string, markdown: string, retrievedVia: "learn-mcp" | "learn-credential-page"): Document {
   return {
     source: sourceSchema.parse({
       id: `learn-${hash(url).slice(0, 16)}`, url, title, publisher: "Microsoft Learn",
@@ -88,13 +92,15 @@ export async function usingLearn<T>(run: (provider: SourceProvider) => Promise<T
       async search(query) {
         const result = await invoke("search", query);
         const parsed = searchResult.parse(result.structured ?? JSON.parse(result.text));
-        return [...new Set(parsed.results.flatMap(({ contentUrl }) => {
+        return parsed.results.flatMap(({ contentUrl, title, content }) => {
           const url = learnUrl.safeParse(contentUrl);
-          return url.success ? [url.data] : [];
-        }))];
+          return url.success ? [{ url: url.data, title, excerpt: content }] : [];
+        });
       },
       async fetch(rawUrl) {
-        const url = learnUrl.parse(rawUrl);
+        const learn = learnUrl.safeParse(rawUrl);
+        if (!learn.success) return fetchSupplementary(rawUrl);
+        const url = learn.data;
         const { text } = await invoke("fetch", url);
         const title = text.match(/^# (.+)$/m)?.[1]?.trim();
         if (!title || /^(?:404|access denied|page not found|sign in)/i.test(title) || text.length < 200) {

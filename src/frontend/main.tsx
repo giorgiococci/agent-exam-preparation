@@ -1,18 +1,32 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import course from "virtual:exam-course";
 import type { Question } from "../contracts.ts";
+import { covered, lessonHref, LessonNavigation, orderedLessons, StudyIndex, studyHref } from "./guide.tsx";
+import type { CoverageFilter } from "./guide.tsx";
 import { finishExam, initialProgress, readProgress, startExam } from "./study.ts";
 import type { Attempt, ExamResult, Progress } from "./study.ts";
 import "./style.css";
 
 const pages = ["Overview", "Study guide", "Practice", "Mock exam", "Results"] as const;
 type Page = typeof pages[number];
+const pageHrefs: Record<Page, string> = {
+  Overview: "", "Study guide": studyHref, Practice: "#practice", "Mock exam": "#mock-exam", Results: "#results",
+};
+
+function readLocation() {
+  const [fragment, id] = window.location.hash.split("/");
+  return { page: pages.find((item) => pageHrefs[item] === fragment) ?? "Overview", id };
+}
+
+function navigate(page: Page, id?: string) {
+  window.location.hash = id ? `${pageHrefs[page]}/${id}` : pageHrefs[page];
+}
+
 const storageKey = `exam-studio:1:${course.examId}`;
 const bank = new Map(course.questions.map((question) => [question.id, question]));
 const sources = new Map(course.sources.map((source) => [source.id, source]));
 const objectives = new Map(course.blueprint.domains.flatMap((domain) => domain.objectives.map((item) => [item.id, item] as const)));
-const covered = course.coverage.filter((item) => item.status === "covered").length;
 const objectiveTitle = (id: string) => objectives.get(id)?.title ?? id;
 
 function load() {
@@ -30,10 +44,6 @@ type Example = NonNullable<Section["examples"]>[number];
 
 function exampleText(item: Example): string {
   return item.format === "json" ? JSON.stringify(item.content, null, 2) : item.content;
-}
-
-function exampleSearchTerms(items: Section["examples"]): string[] {
-  return items?.flatMap((item) => [item.label, exampleText(item)]) ?? [];
 }
 
 function Examples({ items }: { items: Section["examples"] }) {
@@ -206,23 +216,68 @@ function Results({ attempts }: { attempts: ExamResult[] }) {
     </details>)}</div> : <p>No exam attempts yet.</p>;
 }
 
+function Lesson({ module, completed, onComplete }: {
+  module: typeof course.modules[number]; completed: boolean; onComplete: () => void;
+}) {
+  return <article className="panel lesson">
+    <p>{module.summary}</p>
+    {module.sections.map((section) => <details key={section.title} open>
+      <summary>{section.title}</summary>{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+      <Examples items={section.examples} />
+      {section.figure && <SourceFigure figure={section.figure} links={section.sectionLinks} />}
+      <Citations ids={section.sourceIds} links={section.sectionLinks} />
+    </details>)}
+    {module.exercise && <section className="guided-exercise" aria-label="Guided exercise">
+      <p className="eyebrow">Guided exercise · Simulation</p>
+      <h3>{module.exercise.title}</h3>
+      <p><strong>No Azure subscription, account, or resources required.</strong> Use the data below. Do not run any commands or send any requests.</p>
+      <p>{module.exercise.scenario}</p>
+      <Examples items={module.exercise.examples} />
+      <ol>{module.exercise.tasks.map((task) => <li key={task}>{task}</li>)}</ol>
+      <details>
+        <summary>Show worked solution</summary>
+        {module.exercise.solution.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+      </details>
+      <Citations ids={module.exercise.sourceIds} links={module.exercise.sectionLinks} />
+    </section>}
+    <div className="actions">
+      <button className="primary" disabled={completed} onClick={onComplete}>{completed ? "Lesson completed" : "Mark lesson complete"}</button>
+      <button onClick={() => navigate("Practice", module.objectiveId)}>Practice this slice</button>
+    </div>
+  </article>;
+}
+
 function App() {
   const [loaded] = useState(load);
   const [progress, setProgress] = useState(loaded.progress);
   const [notice, setNotice] = useState(loaded.error);
   const [canSave, setCanSave] = useState(!loaded.error);
-  const [page, setPage] = useState<Page>("Overview");
-  const [practiceObjective, setPracticeObjective] = useState("all");
+  const [route, setRoute] = useState(readLocation);
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<CoverageFilter>("all");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousRoute = useRef(route);
+  const { page, id } = route;
+  const lessonIndex = page === "Study guide" ? orderedLessons.findIndex(({ module }) => module.id === id) : -1;
+  const lesson = orderedLessons[lessonIndex];
+  const previousLesson = orderedLessons[lessonIndex - 1];
+  const nextLesson = orderedLessons[lessonIndex + 1];
+  const firstIncomplete = orderedLessons.find(({ module }) => !progress.completed.includes(module.id));
+  const practiceObjective = id && course.questions.some((question) => question.objectiveId === id) ? id : "all";
   const attempts = progress.results.length;
   const complete = course.modules.filter((module) => progress.completed.includes(module.id)).length;
   const latest = progress.results.at(-1);
-  const found = course.modules.filter(({ title, summary, sections, exercise }) => [
-    title, summary,
-    ...sections.flatMap((section) => [section.title, ...section.paragraphs, ...exampleSearchTerms(section.examples)]),
-    ...(exercise ? [exercise.title, exercise.scenario, ...exercise.tasks, ...exercise.solution,
-      ...exampleSearchTerms(exercise.examples)] : []),
-  ].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  useEffect(() => {
+    const onHashChange = () => setRoute(readLocation());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  useEffect(() => {
+    if (previousRoute.current === route) return;
+    previousRoute.current = route;
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [route]);
   useEffect(() => {
     if (!canSave) return;
     try { localStorage.setItem(storageKey, JSON.stringify(progress)); }
@@ -236,7 +291,7 @@ function App() {
       setProgress((value) => value.active?.id === attempt.id
         ? { ...value, active: null, results: [...value.results, finishExam(course, value.active, Date.now())] }
         : value);
-      setPage((value) => value === "Mock exam" ? "Results" : value);
+      if (readLocation().page === "Mock exam") navigate("Results");
     }, Math.max(0, remaining));
     return () => clearTimeout(timer);
   }, [progress.active?.id, progress.active?.deadline, progress.active?.revision]);
@@ -246,7 +301,7 @@ function App() {
   function submit() {
     setProgress((current) => current.active?.revision === course.revision
       ? { ...current, active: null, results: [...current.results, finishExam(course, current.active, Date.now())] } : current);
-    setPage("Results");
+    navigate("Results");
   }
   function exportProgress() {
     const blob = new Blob([JSON.stringify(progress, null, 2)], { type: "application/json" });
@@ -267,20 +322,26 @@ function App() {
     }
   }
   return <div className="layout">
-    <a className="skip" href="#main">Skip to content</a>
-    <aside className="rail">
+    <a className="skip" href="#main" onClick={(event) => {
+      event.preventDefault();
+      heading.current?.focus();
+    }}>Skip to content</a>
+    <aside className={page === "Study guide" ? "rail rail-study" : "rail"}>
       <div className="brand"><span className="brand-icon" aria-hidden="true">E</span><div>Exam Studio<small>Local learning workspace</small></div></div>
       <div className="course-tile"><span className="eyebrow">Current certification</span><strong>{course.examId}</strong></div>
       <nav aria-label="Study workspace">{pages.map((item) => <button key={item} aria-current={page === item ? "page" : undefined}
-        onClick={() => {
-          if (item === "Practice" && page !== item) setPracticeObjective("all");
-          setPage(item);
-        }}>{item}</button>)}</nav>
+        onClick={() => { if (page !== item || item === "Study guide") navigate(item); }}>{item}</button>)}</nav>
+      {page === "Study guide" && <LessonNavigation currentId={lesson?.module.id} />}
       <div className="rail-footer">Progress stays in this browser.</div>
     </aside>
     <main id="main">
-      <header className="mast"><p className="eyebrow">{course.examId} / {page}</p><span className="pill">Limited exam coverage</span></header>
-      <h1>{page === "Overview" ? course.blueprint.title : page}</h1>
+      <header className="mast"><p className="eyebrow">{course.examId} / {page}</p>
+        {covered < course.coverage.length && <span className="pill">Limited exam coverage</span>}</header>
+      {lesson && <nav className="lesson-location" aria-label="Lesson location">
+        <a href={studyHref}>Back to study guide</a>
+        <ol><li>{lesson.domain}</li><li>{lesson.group}</li><li>{lesson.objective}</li></ol>
+      </nav>}
+      <h1 ref={heading} tabIndex={-1}>{lesson?.module.title ?? (page === "Overview" ? course.blueprint.title : page)}</h1>
       {notice && <p role="status" className="notice">{notice}</p>}
       {page === "Overview" && <>
         <p className="intro">Study a source-reviewed topic, practice with original scenarios, and test yourself under a timer.</p>
@@ -291,55 +352,36 @@ function App() {
         </div>
         <section className="panel recommendation">
           <p className="eyebrow">Your next step</p>
-          <h2>{complete < course.modules.length ? "Start with the study guide" : attempts ? "Review your exam results" : "Try a timed practice attempt"}</h2>
+          <h2>{firstIncomplete ? "Next lesson to study" : attempts ? "Review your exam results" : "Try a timed practice attempt"}</h2>
+          {firstIncomplete && <p>{firstIncomplete.module.title}</p>}
           <div className="actions"><button className="primary" onClick={() =>
-            setPage(complete < course.modules.length ? "Study guide" : attempts ? "Results" : "Mock exam")}>Continue studying</button>
+            firstIncomplete ? navigate("Study guide", firstIncomplete.module.id) : navigate(attempts ? "Results" : "Mock exam")}>Continue studying</button>
             <a href={course.blueprint.guideUrl}>Official study guide ↗</a></div>
         </section>
-        <section className="stack domains"><h2>Official blueprint</h2>
-          {course.blueprint.domains.map((domain) => <details className="panel" key={domain.id}>
-            <summary><strong>{domain.title}</strong> · {domain.weight ? `${domain.weight.min}–${domain.weight.max}%` : "Weight unavailable"}</summary>
-            <ul>{domain.objectives.map((item) => <li key={item.id}>{item.title} <span className="pill">
-              {course.coverage.some((entry) => entry.objectiveId === item.id && entry.status === "covered") ? "Covered" : "Gap"}
-            </span></li>)}</ul>
-          </details>)}
+        <section className="panel"><h2>Official blueprint</h2>
+          <p>Explore the official objectives by domain and see which ones have lessons in this course.</p>
+          <a href={studyHref} onClick={() => { setSearch(""); setFilter("all"); }}>View coverage map</a>
         </section>
       </>}
-      {page === "Study guide" && <>
-        <label className="search">Find in study guide<input type="search" value={search} placeholder="Search lessons"
-          onChange={(event) => setSearch(event.target.value)} /></label>
-        {found.map((module) => <article className="panel lesson" key={module.id}>
-            <p className="eyebrow">{objectiveTitle(module.objectiveId)}</p><h2>{module.title}</h2><p>{module.summary}</p>
-            {module.sections.map((section) => <details key={section.title} open>
-              <summary>{section.title}</summary>{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-              <Examples items={section.examples} />
-              {section.figure && <SourceFigure figure={section.figure} links={section.sectionLinks} />}
-              <Citations ids={section.sourceIds} links={section.sectionLinks} />
-            </details>)}
-            {module.exercise && <section className="guided-exercise" aria-label="Guided exercise">
-              <p className="eyebrow">Guided exercise · Simulation</p>
-              <h3>{module.exercise.title}</h3>
-              <p><strong>No Azure subscription, account, or resources required.</strong> Use the data below. Do not run any commands or send any requests.</p>
-              <p>{module.exercise.scenario}</p>
-              <Examples items={module.exercise.examples} />
-              <ol>{module.exercise.tasks.map((task) => <li key={task}>{task}</li>)}</ol>
-              <details>
-                <summary>Show worked solution</summary>
-                {module.exercise.solution.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-              </details>
-              <Citations ids={module.exercise.sourceIds} links={module.exercise.sectionLinks} />
-            </section>}
-            <div className="actions"><button className="primary" disabled={progress.completed.includes(module.id)} onClick={() => setProgress((value) =>
-              value.completed.includes(module.id) ? value : { ...value, completed: [...value.completed, module.id] })}>
-              {progress.completed.includes(module.id) ? "Lesson completed" : "Mark lesson complete"}</button>
-              <button onClick={() => {
-                setPracticeObjective(module.objectiveId);
-                setPage("Practice");
-              }}>Practice this slice</button></div>
-          </article>)}
-        {!found.length && <p>No lessons match this search.</p>}
-      </>}
-      {page === "Practice" && <Practice initialObjective={practiceObjective} study={() => setPage("Study guide")} record={(question, answer) => setProgress((value) => {
+      {page === "Study guide" && (lesson ? <>
+        <p className="lesson-position">Lesson {lessonIndex + 1} of {orderedLessons.length} currently available</p>
+        <Lesson key={lesson.module.id} module={lesson.module} completed={progress.completed.includes(lesson.module.id)}
+          onComplete={() => setProgress((value) => value.completed.includes(lesson.module.id)
+            ? value : { ...value, completed: [...value.completed, lesson.module.id] })} />
+        <nav className="lesson-pager" aria-label="Adjacent lessons">
+          {previousLesson && <a className="panel" href={lessonHref(previousLesson.module.id)} rel="prev">
+            <span>Previous lesson</span>{previousLesson.module.title}</a>}
+          {nextLesson && <a className="panel" href={lessonHref(nextLesson.module.id)} rel="next">
+            <span>Next lesson</span>{nextLesson.module.title}</a>}
+        </nav>
+      </> : <>
+        {id && <p role="alert" className="notice">That lesson is not available in this course release. Choose a lesson below.</p>}
+        <StudyIndex search={search} filter={filter} completed={progress.completed} onSearch={setSearch} onFilter={setFilter} />
+      </>)}
+      {page === "Practice" && id && practiceObjective === "all" &&
+        <p role="alert" className="notice">No questions are available for the linked objective. Showing all available questions.</p>}
+      {page === "Practice" && <Practice key={practiceObjective} initialObjective={practiceObjective}
+        study={() => navigate("Study guide")} record={(question, answer) => setProgress((value) => {
         const stat = Object.hasOwn(value.practice, question.objectiveId)
           ? value.practice[question.objectiveId] : { answered: 0, correct: 0 };
         return { ...value, practice: { ...value.practice, [question.objectiveId]: {

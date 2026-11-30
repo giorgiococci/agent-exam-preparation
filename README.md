@@ -4,10 +4,10 @@ description: Run the local certification learning player or generate a new sourc
 ---
 
 Exam Studio turns an official exam blueprint into a local learning package. The
-AI-300 example covers two of 58 official objectives: safe rollout and rollback,
-and testing and troubleshooting for Azure Machine Learning online endpoints.
-It contains two lessons, a simulated troubleshooting exercise, 11 independently
-reviewed AI-generated questions, and an explicit coverage map.
+AI-300 example covers three of 58 official objectives: online and batch inference
+deployment, endpoint testing and troubleshooting, and safe rollout and rollback.
+It contains three lessons, two simulated exercises, 16 independently reviewed
+AI-generated questions, and an explicit coverage map.
 It is not a full AI-300 course or an estimate of readiness for the official exam.
 
 ## Open the example
@@ -21,10 +21,17 @@ npm ci
 npm run dev
 ```
 
-Open the localhost URL printed by Vite. Study the lesson, check answers in
-Practice, and take a configurable timed attempt in Mock exam. Use Results to
-review answer explanations or to export and import local progress. Import
-replaces the progress for the current exam.
+Open the localhost URL printed by Vite. In Study guide, browse the official
+domains and objectives, search lesson and exercise content, or filter by
+coverage. Coverage shows what the course teaches. Completion shows which
+lessons you have marked as complete. Open a lesson from the index, bookmark its
+link, or move to the previous or next published lesson in blueprint order. Use
+Published lessons in the side menu to jump between lessons without returning to
+the index. On small screens, expand Published lessons to show the links.
+
+Check answers in Practice and take a configurable timed attempt in Mock exam.
+Use Results to review answer explanations or to export and import local progress.
+Import replaces the progress for the current exam.
 
 When a lesson includes a Guided exercise, use the supplied simulated data to
 reason through the case before opening the worked solution. JSON and logs are
@@ -39,6 +46,30 @@ internet access. A lesson figure loads automatically from Microsoft Learn when
 you scroll near it. The caption remains available offline.
 Progress is specific to the browser profile and URL origin,
 including the port. Keep the same origin or transfer progress by JSON export.
+
+## Discover sources without changing the course
+
+For an already prepared package, use `evidence` to find an official objective
+ID and `discover` to propose Microsoft Learn sources for an uncovered objective.
+Review the titles, URLs, and ranking reasons before selecting one or more.
+
+```powershell
+$package = '..\ai-300-learning-package'
+$objective = 'implement-machine-learning-model-lifecycle-and-operations-moni-153d037e59'
+npm run studio -- discover $package $objective
+```
+
+An optional `--query "<public technical query>"` can refine an unconfirmed
+proposal. After selecting the sources, checkpoint exactly those URLs:
+
+```powershell
+npm run studio -- confirm-sources $package $objective --source '<selected URL>'
+```
+
+Repeat `--source` for each URL and rerun the same selection to resume an
+interrupted fetch. Proposals and selections are saved under
+`.exam-studio/discovery`. They do not update the active evidence checkpoint,
+draft, review, or published course.
 
 ## Generate or refresh a slice
 
@@ -58,7 +89,9 @@ npm run studio -- prepare AI-300 ..\ai-300-learning-package `
   --source "$learn/reference-yaml-endpoint-online?view=azureml-api-2" `
   --source "$learn/how-to-troubleshoot-online-endpoints?view=azureml-api-2" `
   --source "$learn/how-to-deploy-online-endpoints?view=azureml-api-2" `
-  --source "$learn/how-to-monitor-online-endpoints?view=azureml-api-2"
+  --source "$learn/how-to-monitor-online-endpoints?view=azureml-api-2" `
+  --source "$learn/concept-endpoints-batch?view=azureml-api-2" `
+  --source "$learn/how-to-use-batch-model-deployments?view=azureml-api-2"
 npm run studio -- evidence ..\ai-300-learning-package
 npm run studio -- review-input ..\ai-300-learning-package
 npm run studio -- publish ..\ai-300-learning-package
@@ -71,7 +104,30 @@ Use `--refresh` to retrieve fresh evidence or to change the source selection,
 then get fresh approval. Revisions never silently replace past releases.
 Run only one prepare or publish process per package folder at a time.
 
-To open a different published package:
+### Use official supplementary sources
+
+Microsoft Learn defines the exam objectives and is the reference for Azure
+product behavior. When an objective needs an official example or tool
+reference, pass it explicitly with `--source`. The first supported sources
+outside Learn are [Azure ML Examples](https://github.com/Azure/azureml-examples/blob/main/sdk/python/README.md)
+Markdown files on `main` or at a full commit SHA, and English
+[GitHub Actions documentation articles](https://docs.github.com/en/actions/get-started/understand-github-actions).
+For example:
+
+```powershell
+npm run studio -- prepare AI-300 .\ai-300-new-slice `
+  --source 'https://github.com/Azure/azureml-examples/blob/main/sdk/python/README.md' `
+  --source 'https://docs.github.com/en/actions/get-started/understand-github-actions'
+```
+
+For an existing package, use `--refresh` with the full selection, including the
+sources you still want to cite. Supplementary sources are not auto-selected by
+search. Each gets its own publisher, canonical link, local evidence file with
+attribution, and fingerprint. The usual independent review is required before
+lessons or questions using the sources can be published. Source text stays in
+the local checkpoint, not in the published course.
+
+### Open another published package
 
 ```powershell
 $env:EXAM_STUDIO_PACKAGE = 'C:\path\to\another-package'
@@ -83,8 +139,8 @@ npm run dev
 The [VS Code configuration](./.vscode/mcp.json) declares the public Microsoft Learn
 Streamable HTTP endpoint. The CLI uses the same service through the TypeScript MCP
 SDK and verifies credential scheduling against the public Learn page. It does not
-need credentials. Pass only public Learn URLs and queries, never secrets or private
-document contents. Firecrawl is not installed or required.
+need credentials. Pass only supported public URLs and public queries, never
+secrets or private document contents. Firecrawl is not installed or required.
 
 ```powershell
 npm test

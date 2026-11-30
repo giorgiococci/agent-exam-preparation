@@ -17,6 +17,28 @@ export const learnUrl = z.url({ protocol: /^https$/, hostname: /^learn\.microsof
     return url.href;
   });
 
+const supplementaryUrl = (hostname: RegExp, pathname: RegExp, message: string) =>
+  z.url({ protocol: /^https$/, hostname })
+    .refine((value) => {
+      const url = new URL(value);
+      return !url.username && !url.password && !url.port && !url.search && pathname.test(url.pathname);
+    }, message)
+    .transform((value) => {
+      const url = new URL(value);
+      url.hash = "";
+      return url.href;
+    });
+
+export const azureExamplesUrl = supplementaryUrl(/^github\.com$/,
+  /^\/Azure\/azureml-examples\/blob\/(?:main|[a-f0-9]{40})\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.md$/,
+  "Expected a Markdown file in the official Azure ML Examples repository.");
+export const githubActionsDocsUrl = supplementaryUrl(/^docs\.github\.com$/,
+  /^\/en\/actions\/(?:[a-z0-9-]+\/)+[a-z0-9-]+$/,
+  "Expected an English GitHub Actions documentation article.");
+export const evidenceUrl = z.union([learnUrl, azureExamplesUrl, githubActionsDocsUrl], {
+  error: "Expected a public Microsoft Learn URL, Azure ML Examples Markdown file, or GitHub Actions Docs article.",
+});
+
 const objective = z.strictObject({ id, group: text, title: text });
 const weight = z.strictObject({
   min: z.int().min(0).max(100),
@@ -31,10 +53,20 @@ export const blueprintSchema = z.strictObject({
   status: z.enum(["schedulable", "retired", "unverified"]),
   effective: text.nullable(), retrievedAt: dateTime, domains: z.array(domain).min(1), revision: sha256,
 });
-export const sourceSchema = z.strictObject({
-  id, url: learnUrl, title: text, publisher: z.literal("Microsoft Learn"),
-  retrievedVia: z.enum(["learn-mcp", "learn-credential-page"]), retrievedAt: dateTime, digest: sha256,
-});
+export const sourceSchema = z.discriminatedUnion("publisher", [
+  z.strictObject({
+    id, url: learnUrl, title: text, publisher: z.literal("Microsoft Learn"),
+    retrievedVia: z.enum(["learn-mcp", "learn-credential-page"]), retrievedAt: dateTime, digest: sha256,
+  }),
+  z.strictObject({
+    id, url: azureExamplesUrl, title: text, publisher: z.literal("Microsoft Azure"),
+    retrievedVia: z.literal("azureml-examples"), retrievedAt: dateTime, digest: sha256,
+  }),
+  z.strictObject({
+    id, url: githubActionsDocsUrl, title: text, publisher: z.literal("GitHub Docs"),
+    retrievedVia: z.literal("github-docs"), retrievedAt: dateTime, digest: sha256,
+  }),
+]);
 const sourceIds = z.array(id).min(1);
 const sectionLinks = z.array(z.strictObject({ sourceId: id, anchor: id, label: text })).min(1).optional();
 const examples = z.array(z.discriminatedUnion("format", [

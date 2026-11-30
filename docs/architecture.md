@@ -37,6 +37,7 @@ package requires neither Microsoft Learn nor a model connection.
 Exam identifier -> Node prepare -> official blueprint + source checkpoint
                      Microsoft Learn MCP -> search and full-page evidence
                      Public credential HTML -> scheduling status (MCP rendering may omit it)
+                     Explicit official URLs -> Azure ML Examples and GitHub Actions Docs
   -> Copilot author -> draft.json
   -> independent reviewer -> review.json bound to that draft and evidence
   -> Node publish -> immutable release + current course.json
@@ -80,7 +81,7 @@ to the player selects the package to serve or bundle.
 | Responsibility | Input | Output or gate |
 |----------------|-------|----------------|
 | Certification discovery | Exam ID, Microsoft Learn study guide and credential page | Blueprint with exam ID, title, observed status, retrieval time, domains, nullable weight ranges, objective IDs, and revision |
-| Resource ingestion | Public Learn queries and approved Learn URLs | Source records with publisher, title, canonical fetch URL, retrieval time, and content fingerprint; checkpoint stores fetched evidence separately |
+| Resource ingestion | Public Learn queries and explicitly selected URLs from Learn or supported official supplementary sources | Source records with publisher, title, canonical URL, retrieval time, and content fingerprint; the local checkpoint stores attributed evidence separately |
 | Knowledge mapping and authoring | Blueprint, evidence, chosen scope | `draft.json`: modules mapped to objective IDs, cited sections and examples, AI-generated questions, plus gaps derived from the blueprint |
 | Assessment review | Exact draft and checkpoint with a calculated input digest | `review.json`: independent reviewer, one decision and rationale per module and question, input digest; failed or missing decisions block publication |
 | Publication | Valid draft, evidence, review | Versioned `course.json` containing only approved material and a complete covered/gap matrix; old releases remain intact |
@@ -99,12 +100,51 @@ The player handles scoring and persistence without agent calls.
    write one substantive lesson and original scenario questions, independently review
    them, publish a versioned package, and exercise practice, timed assessment, and
    reload persistence in a real browser. Show all remaining objectives as gaps.
-3. Expand to complete objective coverage, source discovery by objective, supplementary
-   document ingestion, validated flashcards, and a bank that can support balanced exam
-   selection. Add multi-select, domain analytics, and selective regeneration.
+3. Expand to complete objective coverage, source discovery by objective, explicitly
+   selected official supplementary evidence, validated flashcards, and a bank that can
+   support balanced exam selection. Add multi-select, domain analytics, and selective
+   regeneration.
 4. Harden refresh with objective and source diffs, migration hints for changed IDs,
    stronger semantic duplicate checks, and review sampling by subject matter experts.
    Add a local generation UI, more credential formats and vendors, and opt-in providers.
+
+### Current implementation status
+
+Phases 1 and 2 are complete for the AI-300 example. The local pipeline resolves
+the official blueprint, checkpoints Learn evidence, and publishes versioned
+packages after independent review. The player separates course coverage from
+learner completion and provides lesson search and navigation, objective practice,
+a timed attempt, and progress export and import without a model connection.
+
+Phase 3 has started with broader reviewed coverage and bounded source discovery
+for one uncovered objective at a time. The player supports single-choice
+questions, a random timed sample, and practice totals by objective. The authoring
+checkpoint accepts explicitly selected Markdown from Azure ML Examples and
+English GitHub Actions Docs articles. These supplement Learn and cannot set the
+exam scope. Flashcards, multi-select, domain analytics, weighted selection, and
+selective regeneration remain open. Domain weights are visible as blueprint
+metadata, not used to select questions.
+
+The current refresh retains old releases and requires fresh approval. Phase 4
+still needs a readable diff of blueprint and source changes, ID migration
+guidance, stronger duplicate detection, and the optional ingestion and authoring
+extensions. Prioritize using supplementary official sources in reviewed slices
+over the refresh preview. Add weighted exams when the bank covers enough
+objectives across domains.
+
+### Agentic source-discovery milestone
+
+1. Resolve one uncovered objective against the prepared blueprint. Search
+   Microsoft Learn only and persist up to five candidates with observable
+   reasons drawn from titles, URLs, or search excerpts.
+2. Have the coordinator present the proposal and wait for explicit source
+   selection. Fetch only confirmed URLs. Bind the selection to the proposal
+   and persist each document fingerprint, so an interrupted run resumes
+   without refetching completed documents.
+3. Validate the checkpoint on one AI-300 objective before extending the
+   workflow to authoring. Discovery must leave the active checkpoint, draft,
+   review, and published release unchanged. Keep authoring, publication, and
+   refresh preview out of this milestone.
 
 ## Risks and mitigations
 

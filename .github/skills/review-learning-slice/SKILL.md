@@ -12,7 +12,9 @@ Output: a `review.json` object satisfying `reviewSchema` in `src/contracts.ts`.
    digest to an independent reviewer. The reviewer must not have authored the draft.
 2. For each module and question, verify objective alignment and citations. For a
    question, check uniqueness of the correct answer, ambiguity, distractors,
-   difficulty, and near duplicates. Approve only grounded items; otherwise
+   difficulty, and near duplicates. Confirm that supplementary citations
+   support the specific example or tool behavior, not exam scope or Azure
+   guarantees. Approve only grounded items; otherwise
    return `revise` with a specific rationale. When the draft includes precise
    links, check that each anchor leads to the relevant claim. For a figure,
    check that the source references that asset and that the caption and alt

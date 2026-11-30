@@ -3,11 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { draftSchema } from "../src/contracts.ts";
+import { draftSchema, sourceSchema } from "../src/contracts.ts";
 import type { Draft, Review, Source } from "../src/contracts.ts";
 import { extractBlueprint, hash } from "../src/pipeline/blueprint.ts";
 import type { SourceProvider } from "../src/pipeline/learn.ts";
-import { assembleCourse, inputDigest, prepare, publish, reviewInput } from "../src/pipeline/workspace.ts";
+import { fetchSupplementary } from "../src/pipeline/supplementary.ts";
+import { assembleCourse, confirmSources, discoverSources, evidence, inputDigest, prepare, publish, reviewInput } from "../src/pipeline/workspace.ts";
 
 const guideUrl = "https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ts-123";
 const credentialUrl = "https://learn.microsoft.com/en-us/credentials/certifications/testing/";
@@ -134,7 +135,7 @@ test("resumes a source failure, rejects tampered evidence, and preserves a publi
     async search(query) {
       assert.match(query, /Local Test/);
       calls.push("search");
-      return [technicalUrl];
+      return [{ url: technicalUrl, title: tech.title, excerpt: "Technical evidence for the fixture." }];
     },
     async fetch(url) {
       calls.push(url);
@@ -166,4 +167,181 @@ test("resumes a source failure, rejects tampered evidence, and preserves a publi
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+const azureExample = "https://github.com/Azure/azureml-examples/blob/main/sdk/python/README.md";
+const githubDocs = "https://docs.github.com/en/actions/get-started/understand-github-actions";
+
+test("checkpoints selected official sources and requires fresh approval for their citations", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "exam-studio-official-sources-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const calls: string[] = [];
+  const body = (title: string) => `# ${title}\n\n${"Fixture documentation. ".repeat(12)}`;
+  const azureRaw = "https://raw.githubusercontent.com/Azure/azureml-examples/main";
+  const actionsBody = "https://docs.github.com/api/article/body?pathname=%2Fen%2Factions%2Fget-started%2Funderstand-github-actions";
+  const fetchDocument: typeof fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(url);
+    assert.equal(init?.redirect, "error");
+    const plain = { headers: { "content-type": "text/plain; charset=utf-8" } };
+    if (url === `${azureRaw}/sdk/python/README.md`) return new Response(body("Azure ML sample"), plain);
+    if (url === `${azureRaw}/LICENSE`) return new Response("    MIT License\n\n    Copyright (c) Microsoft Corporation.", plain);
+    assert.equal(url, actionsBody);
+    return new Response(body("GitHub Actions concepts"), { headers: { "content-type": "text/markdown" } });
+  };
+  const provider: SourceProvider = {
+    async search() {
+      return [{ url: githubDocs, title: "Not selected", excerpt: "" }];
+    },
+    async fetch(url) {
+      if (url === guideUrl) return { source: guide, markdown: guideText };
+      if (url === technicalUrl) return { source: tech, markdown: "Technical evidence for the fixture." };
+      return fetchSupplementary(url, fetchDocument);
+    },
+    async fetchCredential() { return { source: credential, markdown: credentialText }; },
+  };
+  const run = <T>(callback: (p: SourceProvider) => Promise<T>) => callback(provider);
+  await prepare(root, { ...state.request, query: "latency" }, false, run);
+  assert.deepEqual(calls, [], "search must not select a supplementary source");
+  await writeFile(join(root, "draft.json"), JSON.stringify(draft));
+  await writeFile(join(root, "review.json"), JSON.stringify(review));
+  const previous = await publish(root);
+  const oldRelease = join(root, "releases", `${previous.revision}.json`);
+  const published = await readFile(oldRelease, "utf8");
+
+  const request = { ...state.request, urls: [technicalUrl, `${azureExample}#examples-available`, githubDocs] };
+  const updatedState = await prepare(root, request, true, run);
+  assert.deepEqual(calls, [`${azureRaw}/sdk/python/README.md`, `${azureRaw}/LICENSE`, actionsBody]);
+  await prepare(root, request, false, () => { throw new Error("complete checkpoint should not use the network"); });
+  const [sample, actions] = (await evidence(root)).sources.slice(-2);
+  assert.deepEqual([sample, actions].map(({ url, publisher, retrievedVia }) => ({ url, publisher, retrievedVia })), [
+    { url: azureExample, publisher: "Microsoft Azure", retrievedVia: "azureml-examples" },
+    { url: githubDocs, publisher: "GitHub Docs", retrievedVia: "github-docs" },
+  ]);
+  const { file: sampleFile, ...sampleSource } = sample;
+  assert.match(await readFile(join(root, sampleFile), "utf8"), /MIT License\n\n    Copyright/);
+  assert.match(await readFile(join(root, actions.file), "utf8"), /CC BY 4.0/);
+  assert.equal(await readFile(join(root, "course.json"), "utf8"), published);
+  assert.equal(sourceSchema.safeParse({ ...sampleSource, url: actions.url }).success, false);
+
+  const [lesson] = draft.modules;
+  const updated: Draft = {
+    ...draft,
+    modules: [{ ...lesson, sections: lesson.sections.map((section) => ({ ...section, sourceIds: [sample.id] })) }],
+    questions: draft.questions.map((item) => ({
+      ...item, sourceIds: [actions.id],
+      sectionLinks: [{ sourceId: actions.id, anchor: "workflows", label: "Workflows" }],
+    })),
+  };
+  const [updatedLesson] = updated.modules;
+  const [updatedSection, ...rest] = updatedLesson.sections;
+  const externalFigure: Draft = {
+    ...updated,
+    modules: [{ ...updatedLesson, sections: [{
+      ...updatedSection,
+      figure: { sourceId: sample.id, path: "media/example.png", alt: "An example.", caption: "An example." },
+    }, ...rest] }],
+  };
+  assert.throws(() => assembleCourse(updatedState, externalFigure, {
+    ...review, inputDigest: inputDigest(updatedState, externalFigure),
+  }), /figure without a cited technical source from Microsoft Learn/);
+  await writeFile(join(root, "draft.json"), JSON.stringify(updated));
+  await assert.rejects(publish(root), /Review does not match/);
+  const currentReview = await reviewInput(root);
+  await writeFile(join(root, "review.json"), JSON.stringify({ ...review, inputDigest: currentReview.inputDigest }));
+  const next = await publish(root);
+  assert.notEqual(next.revision, previous.revision);
+  assert.deepEqual(next.modules[0].sections[0].sourceIds, [sample.id]);
+  assert.equal(next.questions[0].sectionLinks?.[0].sourceId, actions.id);
+  assert.equal(await readFile(oldRelease, "utf8"), published);
+});
+
+test("rejects unapproved providers and invalid official responses", async () => {
+  const noFetch = () => { throw new Error("unexpected network"); };
+  for (const url of [
+    "https://github.com/Someone/azureml-examples/blob/main/README.md",
+    "https://docs.github.com/en/repositories/example/page",
+    `${githubDocs}?redirect=elsewhere`,
+  ]) {
+    await assert.rejects(prepare("unused", { code: "TS-123", urls: [url] }, false, noFetch),
+      /Expected a public Microsoft Learn URL/);
+  }
+  await assert.rejects(fetchSupplementary(githubDocs, async () => new Response(null, { status: 404 })), /HTTP 404/);
+  await assert.rejects(fetchSupplementary(githubDocs, async () => new Response("<html>sign in</html>", {
+    headers: { "content-type": "text/html" },
+  })), /Expected text\/markdown/);
+});
+
+test("proposes ranked sources for an uncovered objective without fetching or changing the active package", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "exam-studio-discovery-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const gap = blueprint.domains[1].objectives[0].id;
+  const refinedQuery = "Diagnose latency in the official test metrics";
+  const best = "https://learn.microsoft.com/en-us/testing/latency";
+  const supporting = "https://learn.microsoft.com/en-us/testing/metrics";
+  const unselected = "https://learn.microsoft.com/en-us/testing/timing";
+  const fetches: string[] = [];
+  let queries = 0;
+  let outage = true;
+  const provider: SourceProvider = {
+    async search(query) {
+      queries++;
+      assert.equal(query, queries === 1 ? "Review latency. Review metrics. Analyze outcomes." : refinedQuery);
+      return [
+        { url: supporting, title: "Metrics", excerpt: "Includes latency." },
+        { url: "https://example.com/latency", title: "Latency", excerpt: "Off-site" },
+        { url: guideUrl, title: "Latency in the exam guide", excerpt: "Not technical evidence" },
+        { url: `${best}?view=obsolete`, title: "Old guidance", excerpt: "Discusses latency." },
+        { url: best, title: "Measure latency", excerpt: "Latency metrics" },
+        { url: unselected, title: "Timing", excerpt: "Latency examples" },
+      ];
+    },
+    async fetch(url) {
+      if (url === guideUrl) return { source: guide, markdown: guideText };
+      if (url === technicalUrl) return { source: tech, markdown: "Technical evidence for the fixture." };
+      fetches.push(url);
+      if (url === supporting && outage) throw new Error("source unavailable");
+      const markdown = `Metrics evidence from ${url}.`;
+      return { source: source(url === best ? "best" : "supporting", url, markdown), markdown };
+    },
+    async fetchCredential() { return { source: credential, markdown: credentialText }; },
+  };
+  const run = <T>(callback: (p: SourceProvider) => Promise<T>) => callback(provider);
+  const offline = () => { throw new Error("unexpected network"); };
+  await prepare(root, state.request, false, run);
+  const course = assembleCourse(state, draft, review);
+  const preserved = ["course.json", "draft.json", "review.json"].map((file, i) =>
+    [join(root, file), JSON.stringify([course, draft, review][i])] as const);
+  for (const [file, contents] of preserved) await writeFile(file, contents);
+  const checkpoint = join(root, ".exam-studio", "checkpoint.json");
+  const active = await readFile(checkpoint, "utf8");
+
+  await assert.rejects(discoverSources(root, objectiveId, offline), /already covered/);
+  await assert.rejects(confirmSources(root, gap, [best], offline), /Run discover first/);
+  const proposal = await discoverSources(root, gap, run);
+  assert.deepEqual(proposal.candidates.map(({ url }) => url), [best, supporting, unselected]);
+  assert.match(proposal.candidates[0].rationale, /Title matches: latency/);
+  assert.match(proposal.candidates[1].rationale, /Learn search excerpt matches: latency/);
+  assert.deepEqual(await discoverSources(root, gap, offline), proposal);
+  assert.equal(queries, 1);
+  const refined = await discoverSources(root, gap, run, refinedQuery);
+  assert.equal(refined.query, refinedQuery);
+  assert.deepEqual(await discoverSources(root, gap, offline), refined);
+  assert.deepEqual(fetches, []);
+  await assert.rejects(confirmSources(root, gap, [], offline), /at least one proposed/);
+  await assert.rejects(confirmSources(root, gap, [technicalUrl], offline), /only URLs shown/);
+
+  await assert.rejects(confirmSources(root, gap, [supporting, best], run), /source unavailable/);
+  await assert.rejects(discoverSources(root, gap, offline, "another search"), /saved source selection/);
+  await assert.rejects(confirmSources(root, gap, [best], offline), /different saved selection/);
+  outage = false;
+  const selection = await confirmSources(root, gap, [best, supporting], run);
+  assert.deepEqual(fetches, [best, supporting, supporting]);
+  assert.deepEqual(selection.sources.map(({ url }) => url), [best, supporting]);
+  assert.deepEqual(await confirmSources(root, gap, [best, supporting], offline), selection);
+  for (const [file, contents] of [...preserved, [checkpoint, active]]) {
+    assert.equal(await readFile(file, "utf8"), contents);
+  }
+  await writeFile(join(root, selection.sources[0].file), "modified");
+  await assert.rejects(confirmSources(root, gap, [best, supporting], offline), /Evidence fingerprint mismatch/);
 });
