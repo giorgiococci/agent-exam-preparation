@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { resolvePackage } from "../package-location.ts";
 import { confirmSources, discoverSources, evidence, prepare, publish, reviewInput } from "./workspace.ts";
 import { usingLearn } from "./learn.ts";
 
-const usage = `npm run studio -- prepare <exam-id> <package-folder> [--query "public query"] [--source <official source URL>] [--refresh]
+const usage = `npm run studio -- package-path <exam-id>
+npm run studio -- prepare <exam-id> <package-folder> [--query "public query"] [--source <official source URL>] [--refresh]
 npm run studio -- discover <package-folder> <uncovered-objective-id> [--query "public query"]
 npm run studio -- confirm-sources <package-folder> <uncovered-objective-id> --source <proposed URL> [--source <proposed URL>]
 npm run studio -- evidence <package-folder>
@@ -45,6 +47,10 @@ async function main() {
     return;
   }
   if (args.length !== 1) throw new Error(usage);
+  if (command === "package-path") {
+    console.log(JSON.stringify(await resolvePackage(args[0]), null, 2));
+    return;
+  }
   const folder = resolve(args[0]);
   if (command === "evidence") console.log(JSON.stringify(await evidence(folder), null, 2));
   else if (command === "review-input") console.log(JSON.stringify(await reviewInput(folder), null, 2));

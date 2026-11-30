@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { draftSchema, sourceSchema } from "../src/contracts.ts";
 import type { Draft, Review, Source } from "../src/contracts.ts";
+import { resolvePackage } from "../src/package-location.ts";
 import { extractBlueprint, hash } from "../src/pipeline/blueprint.ts";
 import type { SourceProvider } from "../src/pipeline/learn.ts";
 import { fetchSupplementary } from "../src/pipeline/supplementary.ts";
@@ -67,6 +68,21 @@ const review: Review = {
     ...draft.questions.map(({ id }) => ({ kind: "question" as const, id, verdict: "approved" as const, rationale: "One answer." })),
   ],
 };
+
+test("resolves only the configured package relative to the registry", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "exam-studio-package-registry-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const registry = join(root, "exam-packages.json");
+  const folder = join(root, "courses", "training");
+  await mkdir(folder, { recursive: true });
+  await writeFile(registry, JSON.stringify({
+    "TS-123": "courses\\training",
+    "TS-456": "exam-packages.json",
+  }));
+  assert.deepEqual(await resolvePackage("ts-123", registry), { examId: "TS-123", packageFolder: folder });
+  await assert.rejects(resolvePackage("TS-456", registry), /not a directory/);
+  await assert.rejects(resolvePackage("AI-300", registry), /No package folder configured for AI-300/);
+});
 
 test("extracts dated official headings and ranges without interpreting missing weights", () => {
   assert.equal(blueprint.status, "schedulable");

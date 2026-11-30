@@ -12,9 +12,10 @@ It is not a full AI-300 course or an estimate of readiness for the official exam
 
 ## Open the example
 
-Use Node.js 22.18 or later and npm. Put the `ai-300-learning-package` repository
-next to this project, or set `EXAM_STUDIO_PACKAGE` to the directory containing its
-published `course.json`.
+Use Node.js 22.18 or later and npm. The player opens the `AI-300` entry in
+[exam-packages.json](./exam-packages.json) by default. It points to the sibling
+`ai-300-learning-package` directory. You can override the player path with
+`EXAM_STUDIO_PACKAGE`.
 
 ```powershell
 npm ci
@@ -75,10 +76,20 @@ draft, review, or published course.
 
 In VS Code, choose the **Copilot** harness and the **Exam Studio** agent. For example:
 
-> Create a study slice for AI-300 covering safe rollout and rollback of managed
-> online deployments. Use the existing sibling package.
+> Create an AI-300 lesson on provisioning Azure resources with GitHub Actions.
 
-The coordinator calls the CLI and delegates authoring and review to separate agents.
+The coordinator matches the topic to the official objective and looks up the
+package in [exam-packages.json](./exam-packages.json). Paths are relative to the
+registry file unless absolute. The coordinator uses an explicitly supplied
+folder instead, or asks you for a folder if the configured path is unavailable.
+It does not scan for packages. Check the exact path with
+`npm run studio -- package-path AI-300`.
+
+The coordinator asks you to select any new sources, then
+delegates lesson authoring and independent review to separate agents. Any guided
+exercise is a simulation. The coordinator shows the reviewed draft and waits
+for your approval before publishing.
+
 The CLI commands are also available directly:
 
 ```powershell

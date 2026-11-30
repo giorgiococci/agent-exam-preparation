@@ -22,6 +22,10 @@ Output: `draft.json` satisfying `draftSchema` in `src/contracts.ts`.
    Add a `figure` from a cited Microsoft Learn page only when it clarifies the
    lesson. Use its official relative media path, descriptive alt text, and a
    caption that conveys the takeaway even without the image. Do not copy the asset.
+   If a guided exercise helps, keep it separate from scored practice and mark it
+   as a simulation. Provide all inputs and the worked solution in the lesson.
+   Use formatted example blocks for structured data or logs. Do not require an
+   Azure subscription, live resources, credentials, or command execution.
 3. Write scenario questions with one defensible answer, distinct options, an
    explanation per option, and cited evidence. Never reproduce real test items.
    Deep-link the explanation to its evidence when a precise anchor is available.

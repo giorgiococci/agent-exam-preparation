@@ -60,6 +60,7 @@ agent-exam-preparation/
   .github/agents/        Coordinator, author, independent reviewer
   .github/skills/        Reusable artifact-based workflow skills
   .vscode/mcp.json       Microsoft Learn setup for the IDE
+  exam-packages.json    Exam-to-folder mappings shared by the coordinator and player
   src/pipeline/          CLI, MCP adapter, blueprint parser, checkpoint and publisher
   src/frontend/          Reusable learning player and local progress
   src/contracts.ts       Shared runtime contracts and references
@@ -73,8 +74,10 @@ ai-300-learning-package/
   releases/              Immutable content releases keyed by SHA-256
 ```
 
-The certification repository contains data, not a fork of the frontend. A path passed
-to the player selects the package to serve or bundle.
+The certification repository contains data, not a fork of the frontend. The
+coordinator uses `package-path` to resolve an exam against the registry unless
+the learner supplied a folder. The player defaults to the same AI-300 entry;
+`EXAM_STUDIO_PACKAGE` can override the player path.
 
 ## Responsibilities and contracts
 
